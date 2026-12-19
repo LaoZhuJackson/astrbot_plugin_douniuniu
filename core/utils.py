@@ -1,4 +1,4 @@
-import json
+import math
 import random
 import time
 from datetime import datetime
@@ -26,7 +26,7 @@ def format_length(length: str) -> str:
     """格式化长度输出"""
     try:
         length = int(length)
-    except Exception as e:
+    except (TypeError, ValueError, OverflowError) as e:
         print(f"转换长度出错：{e}")
         return length
         
@@ -41,20 +41,6 @@ def format_length(length: str) -> str:
         # 100000cm 及以上显示千米 (除以100,000)
         # 例如 150000cm = 1.5km
         return f"{round(length / 100000, 2)}km"
-
-
-def is_super_user(user_id: str) -> bool:
-    """检查是否为超级用户"""
-    try:
-        with open("data/cmd_config.json", 'r', encoding='utf-8') as f:
-            config = json.load(f)
-        if user_id in config.get("admins_id", []):
-            return True
-        else:
-            return False
-    except Exception as e:
-        print(f"获取cmd_config.json出错：{e}")
-        return False
 
 
 def probabilistic_decision(probability: float) -> bool:
@@ -78,23 +64,24 @@ def is_timestamp_today(timestamp: float) -> bool:
         return False
 
 
-def check_cooldown(start_timestamp: float, cd: float) -> tuple[bool, str]:
-    """检查冷却时间是否结束"""
-    current_time = time.time()
-    elapsed = current_time - start_timestamp
-    remaining = cd - elapsed
+def remaining_seconds(start_timestamp: float, cd: float, now: float) -> float:
+    """零时间戳表示未启动；时钟回拨时最多显示一个完整周期。"""
+    if start_timestamp <= 0 or cd <= 0:
+        return 0
+    return max(0, min(cd, start_timestamp + cd - now))
 
-    if remaining <= 0:
+
+def check_cooldown(start_timestamp: float, cd: float, *, now=None) -> tuple[bool, str]:
+    remaining = math.ceil(remaining_seconds(start_timestamp, cd, time.time() if now is None else now))
+    if not remaining:
         return True, "0秒"
-
-    remaining_int = int(remaining)
     if remaining < 60:
-        text = f"{remaining_int}秒"
+        text = f"{remaining}秒"
     elif remaining < 3600:
-        mins, secs = divmod(remaining_int, 60)
+        mins, secs = divmod(remaining, 60)
         text = f"{mins:02d}分{secs:02d}秒"
     else:
-        hours, remainder = divmod(remaining_int, 3600)
+        hours, remainder = divmod(remaining, 3600)
         mins, secs = divmod(remainder, 60)
         text = f"{hours}小时{mins:02d}分{secs:02d}秒"
 
@@ -107,13 +94,7 @@ def get_add_text(true_add, original_add, user_data) -> str:
         # 修复逻辑：窃取的长度是 原始增加量 - 实际增加量
         stolen = original_add - true_add
         text += f"📏 {user_data['niuniu_name']}的长度在被寄生虫蚕食后增加了{true_add}cm，当前长度：{format_length(user_data['length'])}\n"
-        text += f'🐛 各寄生虫窃取到了{stolen}cm，回馈到主人的牛牛中\n'
+        text += f'🐛 寄生虫共分走了{stolen}cm，回馈到主人的牛牛中\n'
     else:
         text += f"📏 {user_data['niuniu_name']}的长度增加{true_add}cm，当前长度：{format_length(user_data['length'])}\n"
     return text
-
-
-def timestamp_to_hhmm(timestamp):
-    """将时间戳转换为hh:mm格式的字符串"""
-    time_tuple = time.localtime(timestamp)
-    return time.strftime("%H:%M", time_tuple)

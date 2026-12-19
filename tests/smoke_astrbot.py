@@ -1,0 +1,156 @@
+"""单独运行：在全新的临时数据目录用真实 PluginManager 装载改名后的插件。"""
+
+import asyncio
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+
+async def smoke(root):
+    os.environ["ASTRBOT_ROOT"] = str(root)
+    sys.path.insert(0, str(root))
+    source = Path(__file__).resolve().parents[1]
+    plugin_path = root / "data/plugins/renamed_bull"
+    plugin_path.mkdir(parents=True)
+    (root / "data/config").mkdir()
+    for filename in (
+        "main.py",
+        "metadata.yaml",
+        "_conf_schema.json",
+        "help.md",
+        "help.jpg",
+        "store_items.jpg",
+        "requirements.txt",
+    ):
+        shutil.copy(source / filename, plugin_path)
+    shutil.copytree(
+        source / "core",
+        plugin_path / "core",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+
+    from astrbot.api.platform import (
+        AstrBotMessage,
+        AstrMessageEvent,
+        Group,
+        MessageMember,
+        MessageType,
+        PlatformMetadata,
+    )
+    from astrbot.api.star import Context
+    from astrbot.core import astrbot_config, db_helper
+    from astrbot.core.star.star_manager import (
+        PluginManager,
+        star_handlers_registry,
+        star_registry,
+    )
+
+    await db_helper.initialize()
+    ctx = Context(asyncio.Queue(), astrbot_config, db_helper, *([None] * 8))
+    ctx.send_message = AsyncMock()
+    manager = PluginManager(ctx, astrbot_config)
+    ok, error = await manager.load(specified_dir_name="renamed_bull")
+    assert ok, error
+    meta = next(star for star in star_registry if star.name == "douniuniu")
+    plugin = meta.star_cls
+    assert (
+        plugin.data_manager.file_path == root / "data/plugin_data/douniuniu/user.yaml"
+    )
+    handlers = star_handlers_registry.get_handlers_by_module_name(meta.module_path)
+    print("handlers:", len(handlers))
+    message = AstrBotMessage()
+    message.sender = MessageMember("123", "Alice")
+    message.type = MessageType.GROUP_MESSAGE
+    message.self_id = "999"
+    message.group = Group("456")
+    message.message = []
+    message.message_id = "100"
+    event = AstrMessageEvent(
+        "开启牛牛", message, PlatformMetadata("test", "test", "test"), "456"
+    )
+
+    async def reply(method, *args):
+        results = [result async for result in method(event, *args)]
+        return results[0].get_plain_text()
+
+    assert "不是" in await reply(plugin.enable_niuniu)
+    event.role = "admin"
+    assert "已开启" in await reply(plugin.enable_niuniu)
+    assert "初始长度" in await reply(plugin.register_bull)
+    assert "已被设为456" in await reply(plugin.add_manager, "456", "234")
+    assert "停止锻炼" in await reply(plugin.show_help)
+    image = await anext(plugin.show_help(event, "图片"))
+    assert image.chain[0].file
+    event.message_str = "打工 2"
+    event.is_at_or_wake_command = True
+    handler = next(h for h in handlers if h.handler_name == "do_work")
+    assert all(f.filter(event, astrbot_config) for f in handler.event_filters)
+    args = event.get_extra("parsed_params")
+    assert args == {"hours": 2}
+    results = [result async for result in handler.handler(event, **args)]
+    assert "预计金币 +60" in results[0].get_plain_text()
+    assert (
+        plugin.data_manager.get_user_data("123")["time_recording"]["start_work"][1]
+        == 7200
+    )
+    assert "正在打工" in await reply(plugin.do_exercise)
+    assert "停止打工" in await reply(plugin.stop_work)
+    assert "预计硬度" in await reply(plugin.do_exercise)
+    assert callable(plugin.battle)
+    assert "设置成功" in await reply(plugin.set_do_self_cd, 0)
+    plugin.config["trans_time"] = 1
+    plugin.config.save_config()
+    ok, error = await manager.reload("douniuniu")
+    assert ok, error
+    assert not plugin.timers.tasks
+    plugin = next(star.star_cls for star in star_registry if star.name == "douniuniu")
+    assert ("123", "exercise") in plugin.timers.tasks
+    assert plugin.config["do_self_cooldown"] == 0
+    assert "已停止锻炼" in await reply(plugin.stop_exercise)
+    db = plugin.data_manager
+    db.set_value("123", ["items_num", "性转针筒"], 3)
+    assert "性转成功" in await reply(plugin.use_trans)
+    old = plugin.timers.tasks["123", "trans"]
+    assert "提前结束" in await reply(plugin.use_trans)
+    assert "性转成功" in await reply(plugin.use_trans)
+    await asyncio.wait_for(plugin.timers.tasks["123", "trans"], timeout=5)
+    assert old.cancelled() and not plugin.timers.tasks
+    assert not db.get_user_data("123")["items"]["transfer"]
+    ctx.send_message.assert_awaited_once()
+    assert ctx.send_message.await_args.args[0] == event.unified_msg_origin
+    db.set_value("123", ["items", "elf_reminder"], False)
+    db.set_value("123", ["items_num", "春风精灵"], 2)
+    assert "一小时" in await reply(plugin.use_elf)
+    assert "无需重复" in await reply(plugin.use_elf)
+    await asyncio.sleep(0.05)
+    user = db.get_user_data("123")
+    assert user["items_num"]["春风精灵"] == 1
+    assert user["time_recording"]["do_self"] > 0
+    ctx.send_message.assert_awaited_once()
+    await plugin.terminate()
+    assert not plugin.timers.tasks
+    # 将临时存档摆到 Fork 旧目录，模拟预付两小时记录并再次加载。
+    legacy = root / "data/douniuniu_plugin/user.yaml"
+    legacy.parent.mkdir()
+    user["time_recording"]["start_work"] = [time.time() - 10, 2]
+    user["coins"] = 60
+    db.save_user_data("123", user)
+    db.file_path.rename(legacy)
+    ok, error = await manager.reload("douniuniu")
+    assert ok, error
+    plugin = next(star.star_cls for star in star_registry if star.name == "douniuniu")
+    assert plugin.data_manager.file_path == legacy
+    assert "已预付" in await reply(plugin.stop_work)
+    assert "正在打工" in await reply(plugin.do_work)
+    assert plugin.data_manager.get_user_data("123")["coins"] == 60
+    await plugin.terminate()
+    print("AstrBot smoke OK")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        asyncio.run(smoke(Path(tmp)))

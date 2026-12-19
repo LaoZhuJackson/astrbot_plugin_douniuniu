@@ -2,7 +2,7 @@
     "superusers": {
         "description": "超级用户(Bot管理员)QQ号",
         "type": "list",
-        "hint": "填入管理员QQ号。超级用户拥有最高权限（如发钱、全局配置），且自带所有群的牛牛管理员权限",
+        "hint": "填写额外超级用户 QQ 号；AstrBot 管理员自动具备权限。",
         "default": [],
         "obvious_hint": true
     },
@@ -16,7 +16,7 @@
     "do_self_cooldown": {
         "description": "打胶/自摸的冷却时间",
         "type": "int",
-        "hint": "建议设置，单位是：秒",
+        "hint": "手动操作冷却秒数；春风精灵自动操作间隔至少 60 秒。",
         "default": 600,
         "obvious_hint": false
     },
@@ -30,14 +30,14 @@
     "max_work_hours": {
         "description": "最长打工时长",
         "type": "int",
-        "hint": "建议设置，单位是：秒",
+        "hint": "按秒填写，默认 57600（16 小时）；命令 /打工 的参数为整小时。",
         "default": 57600,
         "obvious_hint": false
     },
     "max_exercise_hours": {
         "description": "最长锻炼时长",
         "type": "int",
-        "hint": "建议设置，单位是：秒",
+        "hint": "按秒填写，默认 46800（13 小时）；命令 /锻炼 的参数为整小时。",
         "default": 46800,
         "obvious_hint": false
     },
@@ -51,7 +51,7 @@
     "trans_time": {
         "description": "性转持续时间",
         "type": "int",
-        "hint": "调整性转针筒持续时间",
+        "hint": "单位：秒，默认 86400；重载后按原始起点和当前配置判断到期。",
         "default": 86400,
         "obvious_hint": false
     }

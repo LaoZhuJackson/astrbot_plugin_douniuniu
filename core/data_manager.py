@@ -1,17 +1,23 @@
-from collections import OrderedDict
-import yaml
-import json
 import os
+import tempfile
 import time
-from typing import Dict, Any
+from collections import OrderedDict
 from pathlib import Path
+from typing import Any
 
-from data.plugins.astrbot_plugin_douniuniu.core.exceptions import DataLoadError, DataSaveError
-from data.plugins.astrbot_plugin_douniuniu.core.utils import random_normal_distribution_int, format_length
+import yaml
+
+from .exceptions import DataLoadError, DataSaveError
+from .timers import HOUR, expire
+from .utils import random_normal_distribution_int
+
+Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+Dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 
 
 class DataManager:
-    def __init__(self, file_path='data/douniuniu_plugin/user.yaml'):
+    def __init__(self, file_path='data/douniuniu_plugin/user.yaml', trans_time=86400):
+        self.trans_time = trans_time
         self.file_path = Path(file_path)
         self.default_yaml = {
             "groups": {},
@@ -27,26 +33,34 @@ class DataManager:
         """确保必要文件存在"""
         if not self.file_path.exists():
             self.file_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.file_path, 'w') as f:
-                yaml.dump(self.default_yaml, f)
+            self.save_all_data(self.default_yaml)
 
-    def load_all_data(self) -> Dict[str, Any]:
-        """加载全部数据"""
+    def load_all_data(self) -> dict[str, Any]:
         try:
-            with open(self.file_path, 'r', encoding='utf-8') as f:
-                return yaml.safe_load(f) or self.default_yaml
+            with self.file_path.open(encoding="utf-8") as f:
+                data = yaml.load(f, Loader=Loader) or {}
+            for key in ("groups", "users"):
+                if not isinstance(data.setdefault(key, {}), dict):
+                    raise TypeError(f"{key} 必须为映射")
+            return data
         except Exception as e:
-            raise DataLoadError(str(self.file_path), str(e))
+            raise DataLoadError(str(self.file_path), str(e)) from e
 
-    def save_all_data(self, data: Dict[str, Any]):
-        """保存全部数据"""
+    def save_all_data(self, data: dict[str, Any]):
+        """同目录原子替换，避免写入中断造成存档损坏或重复结算。"""
+        tmp = None
         try:
-            with open(self.file_path, 'w', encoding='utf-8') as f:
-                yaml.dump(data, f, allow_unicode=True)
+            with tempfile.NamedTemporaryFile("w", dir=self.file_path.parent,
+                                             encoding="utf-8", delete=False) as f:
+                tmp = Path(f.name)
+                yaml.dump(data, f, Dumper=Dumper, allow_unicode=True)
+            os.replace(tmp, self.file_path)
         except Exception as e:
-            raise DataSaveError(str(self.file_path), str(e))
+            if tmp:
+                tmp.unlink(missing_ok=True)
+            raise DataSaveError(str(self.file_path), str(e)) from e
 
-    def get_group_data(self, group_id: str) -> Dict[str, Any]:
+    def get_group_data(self, group_id: str) -> dict[str, Any]:
         """获取群数据（不存在时初始化）"""
         data = self.load_all_data()
         group_id = str(group_id)
@@ -54,124 +68,134 @@ class DataManager:
         if group_id not in data["groups"]:
             data["groups"][group_id] = {
                 "plugin_enabled": False,
-                "manager": ["1097694383"],
+                "manager": [],
                 "rank": {}
             }
             self.save_all_data(data)
 
         return data["groups"][group_id]
 
-    def get_all_group_data(self) -> Dict[str, Any]:
+    def get_all_group_data(self) -> dict[str, Any]:
         data = self.load_all_data()
         return data["groups"]
 
-    def get_all_user_data(self) -> Dict[str, Any]:
+    def get_all_user_data(self) -> dict[str, Any]:
         data = self.load_all_data()
         return data["users"]
 
-    def save_all_group_data(self, data: Dict[str, Any]):
+    def save_all_group_data(self, data: dict[str, Any]):
         all_data = self.load_all_data()
         all_data["groups"] = data
         self.save_all_data(all_data)
 
-    def save_all_user_data(self, data: Dict[str, Any]):
+    def save_all_user_data(self, data: dict[str, Any]):
         all_data = self.load_all_data()
         all_data["users"] = data
         self.save_all_data(all_data)
 
-    def save_group_data(self, group_id: str, group_data: Dict[str, Any]):
+    def save_group_data(self, group_id: str, group_data: dict[str, Any]):
         data = self.load_all_data()
         data["groups"][str(group_id)] = group_data
         self.save_all_data(data)
 
-    def get_group_rank_all(self, group_id: str) -> Dict[str, Any]:
+    def get_group_rank_all(self, group_id: str) -> dict[str, Any]:
         """获取群排行榜数据，无排序"""
         group_data = self.get_group_data(group_id)
         return group_data['rank']
 
-    def get_group_rank_n(self, group_id: str, n: int = 10) -> Dict[str, Any]:
+    def get_group_rank_n(self, group_id: str, n: int = 10) -> dict[str, Any]:
         """获取群前n名排行榜数据，有排序，默认前十名"""
         rank_data = self.get_group_data(group_id)['rank']
         sorted_items = sorted(rank_data.items(), key=lambda x: x[1][1], reverse=True)[:n]
         sorted_rank_data_n = OrderedDict(sorted_items)
         return sorted_rank_data_n
 
-    def save_group_rank(self, group_id: str, rank_data: Dict[str, Any]):
+    def save_group_rank(self, group_id: str, rank_data: dict[str, Any]):
         group_data = self.get_group_data(group_id)
         group_data['rank'] = rank_data
         self.save_group_data(group_id, group_data)
 
-    def update_rank(self, user_id):
-        """加入/更新排行榜"""
-        user_data = self.get_user_data(user_id)
-        user_name = user_data['user_name']
-        score = round(user_data['length'] * 0.3 + user_data['hardness'] * 0.7, 2)
-        in_group_list = user_data['in_group']
-        for group in in_group_list:
-            rank = self.get_group_rank_all(group)
-            rank[str(user_id)] = [str(user_name), score]
-            self.save_group_rank(group, rank)
-
-    def delete_user_from_group_rank(self, group_id, user_id):
-        rank_data = self.get_group_rank_all(group_id)
-        if user_id in rank_data:
-            del rank_data[user_id]
-            self.save_group_rank(group_id, rank_data)
+    @staticmethod
+    def _sync_rank(data, user_id, user):
+        score = round(user["length"] * 0.3 + user["hardness"] * 0.7, 2)
+        for group in user["in_group"]:
+            entry = data["groups"].setdefault(str(group), {"plugin_enabled": False, "manager": [], "rank": {}})
+            entry["rank"][str(user_id)] = [str(user["user_name"]), score]
 
     def add_in_group(self, user_id, group_id):
         """加入新群到user_data"""
         user_data = self.get_user_data(user_id)
         if group_id not in user_data['in_group']:
             user_data['in_group'].append(str(group_id))
-            self.save_user_data(user_id, user_data)
+        self.save_user_data(user_id, user_data)
 
-    def get_user_data(self, user_id: str) -> Dict[str, Any]:
+    def get_user_data(self, user_id: str, *, now=None) -> dict[str, Any]:
         """获取用户数据（兼容补全老数据字段与过期状态重置）"""
         data = self.load_all_data()
         user_data = data["users"].get(str(user_id), {})
         
-        if user_data:
-            changed = False
-            now = time.time()
-            
-            default_items = {'viagra': 0, 'transfer': False, 'pills': False, 'drone': [], 'elf_reminder': True, '20off': False, 'sandbag': False, 'jump_egg': False}
-            default_items_num = {'伟哥': 0, '迷幻菌子': 0, '春天的药': 0, '黑店壮丁手术体验卡': 0, '诊所壮丁手术体验卡': 0, '医院壮丁手术体验卡': 0, '六味地黄丸': 0, '负重沙袋': 0, '会跳的蛋': 0, '性转针筒': 0, '牛牛转换器': 0, '猫猫转换器': 0, '春风精灵': 0, '牛牛盲盒': 0, '牛牛寄生虫': 0, '改名卡': 0, '商店8折优惠券': 0, '杀虫剂': 0}
-            default_time_rec = {'sign': 0, 'do_self': 0, 'do_other': 0, 'start_work': [0, 0], 'start_exercise': [0, 0], 'start_trans': 0, 'start_20off': 0, 'start_elf': 0}
-
-            for key, val in default_items.items():
-                if key not in user_data.setdefault('items', {}):
-                    user_data['items'][key] = val
-                    changed = True
-            for key, val in default_items_num.items():
-                if key not in user_data.setdefault('items_num', {}):
-                    user_data['items_num'][key] = val
-                    changed = True
-            for key, val in default_time_rec.items():
-                if key not in user_data.setdefault('time_recording', {}):
-                    user_data['time_recording'][key] = val
-                    changed = True
-
-            # 状态过期检查
-            if user_data['items'].get('transfer', False):
-                start_trans = user_data['time_recording'].get('start_trans', 0)
-                if now - start_trans > 86400:  
-                    user_data['items']['transfer'] = False
-                    changed = True
-                    
-            if user_data['items'].get('20off', False):
-                start_20off = user_data['time_recording'].get('start_20off', 0)
-                if now - start_20off > 300: 
-                    user_data['items']['20off'] = False
-                    changed = True
-                    
-            if changed:
-                self.save_user_data(user_id, user_data)
-                
+        if user_data and self._refresh(user_data, time.time() if now is None else now):
+            self._sync_rank(data, user_id, user_data)
+            self.save_all_data(data)
         return user_data
 
-    def save_user_data(self, user_id: str, user_data: Dict[str, Any]):
+    def resume_users(self):
+        """启动时一次读取并结清离线期间到期的任务。"""
+        data = self.load_all_data()
+        now = time.time()
+        changed = False
+        for uid, user in data["users"].items():
+            if self._refresh(user, now):
+                self._sync_rank(data, uid, user)
+                changed = True
+        if changed:
+            self.save_all_data(data)
+        return data["users"]
+
+    def _refresh(self, user_data, now):
+        changed = False
+        default_items = {'viagra': 0, 'transfer': False, 'pills': False, 'drone': [], 'elf_reminder': True, '20off': False, 'sandbag': False, 'jump_egg': False}
+        default_items_num = {'伟哥': 0, '迷幻菌子': 0, '春天的药': 0, '黑店壮丁手术体验卡': 0, '诊所壮丁手术体验卡': 0, '医院壮丁手术体验卡': 0, '六味地黄丸': 0, '负重沙袋': 0, '会跳的蛋': 0, '性转针筒': 0, '牛牛转换器': 0, '猫猫转换器': 0, '春风精灵': 0, '牛牛盲盒': 0, '牛牛寄生虫': 0, '改名卡': 0, '商店8折优惠券': 0, '杀虫剂': 0}
+        default_time_rec = {'sign': 0, 'do_self': 0, 'do_other': 0, 'start_work': [0, 0], 'start_exercise': [0, 0], 'start_trans': 0, 'start_20off': 0, 'start_elf': 0}
+
+        for key, val in default_items.items():
+            if key not in user_data.setdefault('items', {}):
+                user_data['items'][key] = val
+                changed = True
+        for key, val in default_items_num.items():
+            if key not in user_data.setdefault('items_num', {}):
+                user_data['items_num'][key] = val
+                changed = True
+        for key, val in default_time_rec.items():
+            if key not in user_data.setdefault('time_recording', {}):
+                user_data['time_recording'][key] = val
+                changed = True
+
+        # 早期 Fork 的打工时长按小时写入，后续版本按整小时的秒数写入。
+        records = user_data["time_recording"]
+        work = records["start_work"]
+        if len(work) == 2 and 0 < work[1] < HOUR and "work" not in user_data.get("timers", {}):
+            work[1] *= HOUR
+            changed = True
+
+        drones = user_data["items"]["drone"]
+        if drones:
+            # 老存档无投放日期，从升级起保留一个周期。
+            starts = records.setdefault("drone_starts", [])
+            if len(starts) < len(drones):
+                starts.extend([now] * (len(drones) - len(starts)))
+                changed = True
+            active = [(uid, ts) for uid, ts in zip(drones, starts, strict=False) if now < ts + 24 * HOUR]
+            if len(active) != len(drones):
+                user_data["items"]["drone"] = [uid for uid, _ in active]
+                records["drone_starts"] = [ts for _, ts in active]
+                changed = True
+        return expire(user_data, now, self.trans_time) or changed
+
+    def save_user_data(self, user_id: str, user_data: dict[str, Any]):
         data = self.load_all_data()
         data["users"][str(user_id)] = user_data
+        self._sync_rank(data, user_id, user_data)
         self.save_all_data(data)
 
     def create_user(self, group_id: str, user_id: str, user_name: str):
@@ -224,17 +248,22 @@ class DataManager:
             },
         }
         self.save_user_data(user_id, init_user_data)
-        self.update_rank(user_id)
         return message, init_length, init_hardness
 
     def delete_user(self, user_id: str):
-        user_data = self.get_user_data(user_id)
-        in_group = user_data['in_group']
-        for group_id in in_group:
-            self.delete_user_from_group_rank(group_id, user_id)
-        all_user_data = self.get_all_user_data()
-        del all_user_data[user_id]
-        self.save_all_user_data(all_user_data)
+        data = self.load_all_data()
+        data["users"].pop(user_id, None)
+        for group in data["groups"].values():
+            group["rank"].pop(user_id, None)
+        for user in data["users"].values():
+            drones = user.get("items", {}).get("drone", [])
+            starts = user.get("time_recording", {}).get("drone_starts", [])
+            for i in reversed(range(len(drones))):
+                if drones[i] == user_id:
+                    drones.pop(i)
+                    if i < len(starts):
+                        starts.pop(i)
+        self.save_all_data(data)
 
     def add_group_manager(self, group_id, user_id):
         group_data = self.get_group_data(group_id)
@@ -273,22 +302,28 @@ class DataManager:
 
     def add_length(self, group_id, user_id, length: int):
         user_data = self.get_user_data(user_id)
-        user_drone = user_data['items']['drone']
-        if len(user_drone) > 0:
-            length = int(length / (len(user_drone) + 1))
-            if length > 0:
-                for i in user_drone:
-                    self.add_length(group_id, i, length)
-        user_data['length'] += length
-        self.save_user_data(user_id, user_data)
-        self.update_rank(user_id)
-        return length
+        # 只分配原始增量，不对被分走的部分递归寄生。
+        data = self.load_all_data()
+        drones = [owner for owner in user_data["items"]["drone"]
+                  if owner in data["users"] and owner != user_id]
+        share = length // (len(drones) + 1)
+        for owner in drones:
+            recipient = data["users"][owner]
+            recipient["length"] += share
+            self._sync_rank(data, owner, recipient)
+        gained = length - share * len(drones)
+        user_data["length"] += gained
+        data["users"][user_id] = user_data
+        self._sync_rank(data, user_id, user_data)
+        self.save_all_data(data)
+        return gained
 
     def del_length(self, user_id, length: int):
         user_data = self.get_user_data(user_id)
-        user_data['length'] = max(1, user_data['length'] - length)
+        previous = user_data['length']
+        user_data['length'] = max(1, previous - length)
         self.save_user_data(user_id, user_data)
-        self.update_rank(user_id)
+        return previous - user_data['length']
 
     def add_hole(self, user_id, deep: int):
         user_data = self.get_user_data(user_id)
@@ -314,13 +349,11 @@ class DataManager:
         user_data = self.get_user_data(user_id)
         user_data['hardness'] += hardness
         self.save_user_data(user_id, user_data)
-        self.update_rank(user_id)
 
     def del_hardness(self, user_id, hardness: int):
         user_data = self.get_user_data(user_id)
         user_data['hardness'] = max(1, user_data['hardness'] - hardness)
         self.save_user_data(user_id, user_data)
-        self.update_rank(user_id)
 
     def add_coins(self, user_id, coins: int):
         user_data = self.get_user_data(user_id)
@@ -364,23 +397,17 @@ class DataManager:
     def add_drone(self, user1_id, user2_id, num) -> int:
         user1_data = self.get_user_data(user1_id)
         user2_data = self.get_user_data(user2_id)
-        for _ in range(num):
-            user2_data['items']['drone'].append(user1_id)
-        user1_data['items_num']['牛牛寄生虫'] -= num
-        self.save_user_data(user1_id, user1_data)
-        self.save_user_data(user2_id, user2_data)
-
-        return user2_data['items']['drone'].count(user1_id)
+        user2_data["items"]["drone"].extend([user1_id] * num)
+        user2_data["time_recording"].setdefault("drone_starts", []).extend([time.time()] * num)
+        user1_data["items_num"]["牛牛寄生虫"] -= num
+        data = self.load_all_data()
+        data["users"].update({user1_id: user1_data, user2_id: user2_data})
+        self.save_all_data(data)
+        return user2_data["items"]["drone"].count(user1_id)
 
     def remove_drone(self, user_id, num):
         user_data = self.get_user_data(user_id)
-        exist_drone = user_data['items']['drone']
-        if num == len(exist_drone):
-            user_data['items']['drone'] = []
-        elif num > len(exist_drone):
-            print("传入删除个数大于寄生虫列表长度")
-            user_data['items']['drone'] = []
-        else:
-            user_data['items']['drone'] = user_data['items']['drone'][num:]
-        user_data['items_num']['杀虫剂'] -= num
+        del user_data["items"]["drone"][:num]
+        del user_data["time_recording"]["drone_starts"][:num]
+        user_data["items_num"]["杀虫剂"] -= num
         self.save_user_data(user_id, user_data)
