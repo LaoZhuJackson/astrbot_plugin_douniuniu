@@ -1,7 +1,7 @@
 name: douniuniu
 display_name: 斗牛牛
-desc: 跨群养成与决斗，支持群内排行、打工、锻炼和定时道具。
-help: 输入 /牛牛帮助 查看指令图，/牛牛商城 查看当前价格，/我的信息 查看余额和剩余时间。
-version: v0.0.2
+desc: 群聊角色养成与决斗，支持跨群共享、群内排行、打工与锻炼计时结算、限时道具和折扣商城。
+help: 管理员发送 /开启牛牛，成员发送 /创建牛牛 或 /牛牛进群。用 /牛牛帮助 查指令，/牛牛商城 查价格，/我的信息 查余额及倒计时。
+version: v0.1.0
 author: laozhu
 repo: https://github.com/LaoZhuJackson/astrbot_plugin_douniuniu
