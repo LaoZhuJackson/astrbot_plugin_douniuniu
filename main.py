@@ -227,15 +227,10 @@ class DouNiuniuPlugin(Star):
 
     @filter.command("牛牛帮助", alias={'帮助', '文档', '牛牛文档', '菜单', '牛牛菜单'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def show_help(self, event: AstrMessageEvent, mode: str = "文字"):
-        """默认发送完整文字，避免长图在部分客户端被截断。"""
-        image = Path(__file__).with_name("help.jpg")
-        if mode in ("图片", "image") and image.is_file():
-            yield event.image_result(str(image))
-            yield event.plain_result("补充：/停止打工、/停止锻炼。完整命令见 /牛牛帮助 文字")
-            return
-        help_text = Path(__file__).with_name("help.md").read_text(encoding="utf-8")
-        yield event.plain_result(help_text.replace("### ", "").replace("# ", "").replace("* ", "• ").strip())
+    async def show_help(self, event: AstrMessageEvent):
+        """发送一张独立的斗牛牛指令菜单。"""
+        menu = Path(__file__).resolve().parent / "asset" / "menu.png"
+        yield event.image_result(str(menu))
 
     @filter.command("开启牛牛", alias={'开启', '启用', '牛牛开启', '启用牛牛', '牛牛启用', '启动'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)

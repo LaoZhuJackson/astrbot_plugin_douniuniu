@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>斗牛牛 · 指令菜单</title>
+<!-- 离线制图源文件。用 Chromium 按 720 CSS 像素宽、1.5 倍像素比截取 body 为 menu.png。
+     不在机器人运行时加载本文件。 -->
+<style>
+* { box-sizing: border-box }
+body {
+  width: 720px; margin: 0; color: #203c39; background: #155749;
+  font: 500 24px/1.45 "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+header {
+  position: relative; height: 174px; overflow: hidden;
+  background: linear-gradient(#8bdeda,#c7efdb);
+}
+svg { position: absolute; inset: 0; width: 100% }
+h1 {
+  position: absolute; top: 18px; left: 33px; margin: 0;
+  font-size: 77px; line-height: 105px; letter-spacing: 9px; font-weight: 1000;
+  color: #fffdf1; -webkit-text-stroke: 9px #164c41; paint-order: stroke fill;
+  text-shadow: 0 7px #164c41; transform: rotate(-3deg);
+}
+strong {
+  position: absolute; left: 307px; top: 64px; padding: 1px 13px 3px;
+  background: #ffd657; border: 3px solid #164c41; border-radius: 13px;
+  box-shadow: 0 4px #164c41; transform: rotate(4deg);
+  font-weight: 900; font-size: 31px; color: #164c41;
+}
+main { background: #fffdf4; margin: 0 13px; border-radius: 20px; padding: 4px 26px 24px }
+aside {
+  display: flex; justify-content: space-evenly; align-items: center;
+  font-size: 21px; font-weight: 600; height: 53px; color: #fffdf4;
+}
+aside b { color: #ffdc70 }
+section { --tone: #13795f; padding-top: 18px }
+section:nth-child(2) { --tone: #b04c22 }
+section:nth-child(3) { --tone: #236497 }
+section:nth-child(4) { --tone: #8052a1 }
+section:nth-child(5) { --tone: #99562a }
+h2 {
+  color: var(--tone); display: flex; align-items: center; gap: 12px;
+  font-size: 27px; font-weight: 900; margin: 0 0 5px;
+}
+i {
+  font: 800 21px/32px Arial, sans-serif; color: white; background: var(--tone);
+  border-radius: 10px; width: 45px; text-align: center;
+}
+h2::after { content: ""; flex: 1; border-top: 2px dashed #d6dbcf }
+ul {
+  list-style: none; padding: 0; margin: 0; display: grid;
+  grid-template-columns: 1fr 1fr; grid-auto-rows: 40px; column-gap: 16px;
+}
+li { font-weight: 750; white-space: nowrap; align-self: center }
+li::before { content: "/"; color: var(--tone); margin-right: 2px }
+span { font-weight: 500; color: #526961; font-size: 22px }
+p {
+  font-size: 20px; color: #715338; background: #fff0ce; margin: 7px 0 0;
+  padding: 5px 10px; border-radius: 8px; text-align: center; font-weight: 600;
+}
+footer { font-size: 20px; padding: 13px 0 16px; text-align: center; color: #fffdf4 }
+</style>
+<header>
+<svg viewBox="0 0 720 174" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <!-- 山坡、云和牧场围栏 -->
+  <path fill="#fffdf3" d="M0 18q22 -11 37 10Q70 24 74 47H0M298 42q3 -16 23 -15Q344 -9 370 22Q396 10 407 42M678 64q6 -24 25 -20q9 -19 28 -17v37"/>
+  <path fill="#78c694" d="M0 124Q125 69 237 136Q359 94 475 124T720 89V174H0"/>
+  <path fill="#3c9a74" d="M0 129Q108 91 287 148Q423 109 566 146Q637 100 720 135V174H0"/>
+  <path d="M-5 160L716 137M27 143v33m53 -37v37m50 -36v36m50 -35v35m50 -35v35m50 -37v37m50 -39v39m50 -40v40m50 -41v41m50 -41v41m199 -49v49" stroke="#fff4c9" stroke-width="8" stroke-linecap="round"/>
+  <path fill="#155749" d="M0 158Q124 135 257 161Q420 136 572 159Q646 146 720 153V174H0"/>
+  <g fill="#fff9ac" stroke="#80572c" stroke-width="2" stroke-linejoin="round">
+    <path d="M445 13l4 12 12 4 -12 4 -4 12 -4 -12 -12 -4 12 -4Z"/>
+    <path d="M682 74l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4Z"/>
+  </g>
+  <!-- 奶牛吉祥物 -->
+  <g transform="translate(570 92) rotate(6)" stroke="#213e3b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#fffaf0" d="M-54 69Q-60 32 0 44Q63 28 54 69Z"/>
+    <path fill="#f57546" d="M-55 45L0 72 56 45"/>
+    <path fill="#ffcb5b" d="M-38 -34Q-78 -25 -75 -65Q-59 -47 -37 -54ZM38 -34Q78 -25 75 -65Q59 -47 37 -54Z"/>
+    <path fill="#785241" d="M-50 -24Q-73 -45 -101 -24Q-90 8 -55 -3ZM50 -24Q73 -45 101 -24Q90 8 55 -3Z"/>
+    <path d="M-87 -21l20 3M87 -21l-20 3" stroke="#f7ad8d" stroke-width="7"/>
+    <path fill="#fffcf3" d="M-64 4Q-65 -56 -12 -57Q-26 -72 -10 -69Q1 -77 15 -61Q66 -54 64 6Q68 53 0 57Q-70 55 -64 4Z"/>
+    <path fill="#6f5044" stroke="none" d="M9 -57Q53 -54 60 -18Q60 11 35 10Q9 11 17 -16Q23 -34 9 -57"/>
+    <ellipse cx="-29" cy="-8" rx="6" ry="9" fill="#203d39" stroke="none"/>
+    <circle cx="-27" cy="-11" r="2" fill="white" stroke="none"/>
+    <path d="M21 -6q8 -10 16 -2" fill="none" stroke="#fff7e8"/>
+    <path stroke="#ffab91" stroke-width="8" d="M-47 7h11M39 7h10"/>
+    <rect x="-44" y="9" width="88" height="47" rx="24" fill="#ffc4a6"/>
+    <path d="M-19 24v5m38 -5v5M-8 38q8 8 16 0" fill="none"/>
+    <path fill="#735242" d="M-73 69Q-74 46 -56 47T-39 69Z M39 69Q38 46 56 47T73 69Z"/>
+    <path d="M-56 68v-7m112 7v-7"/>
+  </g>
+</svg>
+<h1>斗牛牛</h1><strong>指令菜单</strong>
+</header>
+<aside><div><b>/</b> 按实际唤醒前缀发送</div><div><b>[ ]</b> 可选参数</div><div><b>@用户</b> 请直接提及对方</div></aside>
+<main>
+<section>
+  <h2><i>01</i>入门与查询</h2>
+  <ul>
+    <li>创建牛牛</li>                 <li>牛牛进群</li>
+    <li>我的信息</li>                 <li>查看信息 <span>@用户</span></li>
+    <li>牛牛取名 <span>名字</span></li> <li>牛牛排行 <span>[人数]</span></li>
+    <li>牛牛签到</li>                 <li>注销牛牛 <span>自己</span></li>
+  </ul>
+</section>
+<section>
+  <h2><i>02</i>养成与对战</h2>
+  <ul>
+    <li>打工 <span>[小时]</span></li>   <li>锻炼 <span>[小时]</span></li>
+    <li>停止打工</li>                   <li>停止锻炼</li>
+    <li>打胶</li>                       <li>自摸</li>
+    <li>锁牛牛 <span>@用户</span></li>  <li>吸猫猫 <span>@用户</span></li>
+    <li>牛牛决斗 <span>@用户</span></li><li>转账 <span>金额 @用户</span></li>
+  </ul>
+  <p>打工和锻炼二选一，默认 1 小时。提前停止按实际时长结算。</p>
+</section>
+<section>
+  <h2><i>03</i>商城与道具</h2>
+  <ul>
+    <li>牛牛商城 <span>[文字]</span></li>  <li>牛牛背包</li>
+    <li>购买 <span>编号 [数量]</span></li> <li>使用 <span>编号 [数量]</span></li>
+  </ul>
+</section>
+<section>
+  <h2><i>04</i>牛牛管理员</h2>
+  <ul>
+    <li>开启牛牛</li> <li>关闭牛牛</li>
+    <li>强制注册 <span>@用户</span></li> <li>注销牛牛 <span>@用户</span></li>
+  </ul>
+</section>
+<section>
+  <h2><i>05</i>超级用户</h2>
+  <ul>
+    <li>钞能力 <span>金额</span></li> <li>配置 打胶cd <span>秒数</span></li>
+    <li>添加牛牛管理员 <span>群号 QQ</span></li> <li>删除牛牛管理员 <span>群号 QQ</span></li>
+    <li>配置 添加名字非法词 <span>词语</span></li> <li>配置 删除名字非法词 <span>词语</span></li>
+  </ul>
+</section>
+</main>
+<footer>发送 /牛牛帮助 或 /菜单 查看本图　·　注销自己会清空跨群数据</footer>
+</html>

@@ -21,18 +21,20 @@ async def smoke(root):
         "main.py",
         "metadata.yaml",
         "_conf_schema.json",
-        "help.md",
-        "help.jpg",
         "store_items.jpg",
         "requirements.txt",
     ):
         shutil.copy(source / filename, plugin_path)
+    (plugin_path / "asset").mkdir()
+    menu = plugin_path / "asset" / "menu.png"
+    shutil.copy(source / "asset" / "menu.png", menu)
     shutil.copytree(
         source / "core",
         plugin_path / "core",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
 
+    from astrbot.api.message_components import Image
     from astrbot.api.platform import (
         AstrBotMessage,
         AstrMessageEvent,
@@ -77,16 +79,33 @@ async def smoke(root):
         results = [result async for result in method(event, *args)]
         return results[0].get_plain_text()
 
+    # 未开群、未注册时也能查菜单。遍历所有结果，防止图片后又追加文字。
+    help_handler = next(h for h in handlers if h.handler_name == "show_help")
+    event.is_at_or_wake_command = True
+    for command in (
+        "牛牛帮助",
+        "帮助",
+        "文档",
+        "牛牛文档",
+        "菜单",
+        "牛牛菜单",
+        "牛牛帮助 图片",
+    ):
+        event.message_str = command
+        assert all(f.filter(event, astrbot_config) for f in help_handler.event_filters)
+        args = event.get_extra("parsed_params")
+        results = [result async for result in help_handler.handler(event, **args)]
+        assert len(results) == 1 and len(results[0].chain) == 1, command
+        image = results[0].chain[0]
+        assert isinstance(image, Image) and image.file == menu.as_uri(), command
+
+    event.message_str = "开启牛牛"
     assert "不是" in await reply(plugin.enable_niuniu)
     event.role = "admin"
     assert "已开启" in await reply(plugin.enable_niuniu)
     assert "初始长度" in await reply(plugin.register_bull)
     assert "已被设为456" in await reply(plugin.add_manager, "456", "234")
-    assert "停止锻炼" in await reply(plugin.show_help)
-    image = await anext(plugin.show_help(event, "图片"))
-    assert image.chain[0].file
     event.message_str = "打工 2"
-    event.is_at_or_wake_command = True
     handler = next(h for h in handlers if h.handler_name == "do_work")
     assert all(f.filter(event, astrbot_config) for f in handler.event_filters)
     args = event.get_extra("parsed_params")
