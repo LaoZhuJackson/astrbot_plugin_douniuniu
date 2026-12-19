@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>斗牛牛指令与价目表</title>
+<!-- 仅用于离线排版。运行 node tools/render-menus.cjs 生成插件使用的三张静态图。 -->
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0 }
+body {
+  width: 720px; background: #fff; color: #182f43;
+  font: 500 24px/1.45 "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+article { --accent: #08776f; --highlight: #8ae6ce; --tint: #e7f6f2 }
+#store:has(th.old:not([hidden])) {
+  --accent: #ba4827; --highlight: #ffbd91; --tint: #fff0e6;
+}
+header, footer, h2 { display: flex; align-items: center }
+header {
+  background: linear-gradient(108deg, #10283f, #1b4053);
+  color: white; padding: 25px 32px 26px; justify-content: space-between;
+  border-bottom: 5px solid var(--highlight);
+}
+h1 { font-size: 44px; font-weight: 850; letter-spacing: 2px; line-height: 1.25 }
+h1::before {
+  content: "DOU NIU NIU   /   GUIDE"; display: block; margin-bottom: 8px;
+  font: 700 14px/1 Arial, sans-serif; letter-spacing: 3px; color: var(--highlight);
+}
+#store h1::before { content: "DOU NIU NIU   /   SHOP" }
+header b { color: var(--highlight); font-weight: 600; font-size: 23px; align-self: flex-end; padding-bottom: 5px }
+footer, p, small { font-size: 20px; font-weight: 500; color: #506478 }
+footer {
+  justify-content: space-between; background: #eef3f7; padding: 19px 32px;
+  color: #344f66; border-top: 1px solid #cfdae3;
+}
+
+/* 指令分区以编号和颜色区分，参数用次要字重。 */
+#menu { counter-reset: chapter }
+section { counter-increment: chapter; padding: 17px 32px 18px }
+section + section { border-top: 1px solid #d7e1e8 }
+section:nth-of-type(2) { --accent: #325bb2; --tint: #edf2fc }
+section:nth-of-type(3) { --accent: #a5511a; --tint: #fff1e4 }
+section:nth-of-type(4) { --accent: #6251a4; --tint: #f1eefc }
+section:nth-of-type(5) { --accent: #a1395a; --tint: #fceef3 }
+h2 { color: var(--accent); font-size: 27px; font-weight: 800; margin-bottom: 7px }
+h2::before {
+  content: counter(chapter, decimal-leading-zero);
+  background: var(--tint); border-radius: 8px; margin-right: 12px;
+  width: 45px; text-align: center; font: bold 22px/35px Arial, sans-serif;
+}
+h2 small { margin-left: auto }
+ul { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; list-style: none }
+li { line-height: 42px; white-space: nowrap; font-weight: 650 }
+li::before { content: "/"; color: var(--accent); margin-right: 3px; font-weight: 750 }
+span { color: #536b80; font-size: 22px; font-weight: 450 }
+p { margin-top: 8px; color: #365282; padding: 6px 12px; background: var(--tint); border-radius: 7px }
+
+/* 商城与帮助使用相同的页眉及文字层级。 */
+table { border-collapse: collapse; width: 100%; text-align: left }
+th { font-size: 20px; font-weight: 650; color: var(--accent); background: var(--tint); padding: 9px 0 }
+td { border-top: 1px solid #dfe7ed; padding: 6px 0; line-height: 1.3; font-weight: 700 }
+tr:nth-child(even) { background: #f6f9fb }
+th:first-child, td:first-child { width: 94px; padding-left: 32px }
+td:first-child { vertical-align: top; color: var(--accent); font: bold 22px/1.3 Arial, sans-serif; padding-top: 9px }
+small { display: block; white-space: nowrap; margin-top: 2px }
+.price { width: 76px; text-align: right }
+.price:last-child { padding-right: 32px; width: 110px }
+td.price { font-size: 27px; font-weight: 800; color: var(--accent) }
+td.old { color: #637485; font-size: 22px; font-weight: 450; text-decoration: line-through }
+</style>
+<article id="menu">
+<header><h1>斗牛牛指令</h1><b>/牛牛帮助　/菜单</b></header>
+
+<section>
+  <h2>入门与查询<small>方括号内为可选参数</small></h2>
+  <ul>
+    <li>创建牛牛</li>
+    <li>牛牛进群</li>
+    <li>我的信息</li>
+    <li>查看信息 <span>@用户</span></li>
+    <li>牛牛取名 <span>名字</span></li>
+    <li>牛牛排行 <span>[人数]</span></li>
+    <li>牛牛签到</li>
+    <li>注销牛牛 <span>自己</span></li>
+  </ul>
+</section>
+<section>
+  <h2>养成与对战</h2>
+  <ul>
+    <li>打工 <span>[小时]</span></li>
+    <li>锻炼 <span>[小时]</span></li>
+    <li>停止打工</li>
+    <li>停止锻炼</li>
+    <li>打胶</li>
+    <li>自摸</li>
+    <li>锁牛牛 <span>@用户</span></li>
+    <li>吸猫猫 <span>@用户</span></li>
+    <li>牛牛决斗 <span>@用户</span></li>
+    <li>转账 <span>金额 @用户</span></li>
+  </ul>
+  <p>打工和锻炼默认 1 小时，二选一。提前停止按实际时长结算。</p>
+</section>
+<section>
+  <h2>商城与道具<small>部分道具需 @用户</small></h2>
+  <ul>
+    <li>牛牛商城</li>
+    <li>牛牛背包</li>
+    <li>购买 <span>编号 [数量]</span></li>
+    <li>使用 <span>编号 [数量]</span></li>
+  </ul>
+</section>
+<section>
+  <h2>牛牛管理员</h2>
+  <ul>
+    <li>开启牛牛</li>
+    <li>关闭牛牛</li>
+    <li>强制注册 <span>@用户</span></li>
+    <li>注销牛牛 <span>@用户</span></li>
+  </ul>
+</section>
+<section>
+  <h2>超级用户</h2>
+  <ul>
+    <li>钞能力 <span>金额</span></li>
+    <li>配置 打胶cd <span>秒数</span></li>
+    <li>添加牛牛管理员 <span>群号 QQ</span></li>
+    <li>删除牛牛管理员 <span>群号 QQ</span></li>
+    <li>配置 添加名字非法词 <span>词语</span></li>
+    <li>配置 删除名字非法词 <span>词语</span></li>
+  </ul>
+</section>
+<footer>请按机器人的实际唤醒前缀发送。注销自己会清空所有群的角色数据。</footer>
+</article>
+<article id="store" hidden>
+<header><h1>牛牛商城</h1><b>商品单价（金币）</b></header>
+<table>
+  <thead><tr><th>编号</th><th>道具及用途</th><th class="price old">原价</th><th class="price">单价</th></tr></thead>
+  <tbody></tbody>
+</table>
+<footer><div>/购买 编号 [数量]　默认购买 1 件</div><div>/我的信息　查看余额</div></footer>
+</article>
+</html>

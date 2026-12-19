@@ -1,14 +1,18 @@
 import random
 import time
 
-from data.plugins.astrbot_plugin_douniuniu.core.data_manager import DataManager
-from data.plugins.astrbot_plugin_douniuniu.core.utils import random_normal_distribution_int, get_add_text, \
-    format_length, check_cooldown
+from .data_manager import DataManager
+from .utils import (
+    check_cooldown,
+    format_length,
+    get_add_text,
+    random_normal_distribution_int,
+)
 
 
 class DoOther:
-    def __init__(self):
-        self.data_manager = DataManager()
+    def __init__(self, data_manager: DataManager):
+        self.data_manager = data_manager
         self.probabilities_niu = {
             '锁爽了': 50,
             '锁痛了': 30,
@@ -80,14 +84,14 @@ class DoOther:
             text += get_add_text(true_length, add_length, user2_data)
         elif result == '锁痛了':
             del_length = random_normal_distribution_int(1, 4, 1)
-            self.data_manager.del_length(user2_id, del_length)
+            del_length = self.data_manager.del_length(user2_id, del_length)
             user2_data = self.data_manager.get_user_data(user2_id)
             text += f"📏 {niuniu_name}的长度减少了{del_length}cm，当前长度：{format_length(user2_data['length'])}\n"
         elif result == '躲了':
             pass
         elif result == '锁断了':
             del_length = int(user2_data['length'] / 2)
-            self.data_manager.del_length(user2_id, del_length)
+            del_length = self.data_manager.del_length(user2_id, del_length)
             user2_data = self.data_manager.get_user_data(user2_id)
             text += f"📏 {niuniu_name}的长度减少了{del_length}cm，当前长度：{format_length(user2_data['length'])}\n"
         return text

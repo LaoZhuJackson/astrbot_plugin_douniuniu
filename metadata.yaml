@@ -1,6 +1,7 @@
-name: douniuniu # 这是你的插件的唯一识别名。
-desc: 培养你的牛牛，然后塔塔开！ # 插件简短描述
-help: 输入 斗牛帮助 查看关键词回复帮助。 # 插件的帮助信息
-version: v0.0.2 # 插件版本号。格式：v1.1.1 或者 v1.1
-author: laozhu # 作者
-repo: https://github.com/LaoZhuJackson/astrbot_plugin_douniuniu # 插件的仓库地址
+name: douniuniu
+display_name: 斗牛牛
+desc: 群聊角色养成与决斗，支持跨群共享、群内排行、打工与锻炼计时结算、限时道具和折扣商城。
+help: 管理员发送 /开启牛牛，成员发送 /创建牛牛 或 /牛牛进群。用 /牛牛帮助 查指令，/牛牛商城 查价格，/我的信息 查余额及倒计时。
+version: v0.1.0
+author: laozhu
+repo: https://github.com/LaoZhuJackson/astrbot_plugin_douniuniu

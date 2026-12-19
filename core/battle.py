@@ -1,14 +1,17 @@
 import math
 import random
 
-from data.plugins.astrbot_plugin_douniuniu.core.data_manager import DataManager
-from data.plugins.astrbot_plugin_douniuniu.core.utils import probabilistic_decision, random_normal_distribution_int, \
-    format_length, get_add_text
+from .data_manager import DataManager
+from .utils import (
+    format_length,
+    get_add_text,
+    random_normal_distribution_int,
+)
 
 
 class Battle:
-    def __init__(self):
-        self.data_manager = DataManager()
+    def __init__(self, data_manager: DataManager):
+        self.data_manager = data_manager
         self.record_breaking_reward = 10  
 
     def niu_vs_niu_win_prob(self, user1_id, user2_id, user1_type: str = 'niu', user2_type: str = 'niu'):
@@ -201,7 +204,7 @@ class Battle:
                         text += f"📏 {less_data['user_name']}的猫猫深度减少{less_del}cm\n"
                         self.data_manager.del_hole(less_id, less_del)
                     else:
-                        text += f'📢 双方的猫猫被蛟龙似的棍状物联结在一起，强制分开时导致双方的的猫猫都未能满足而自闭\n\n'
+                        text += '📢 双方的猫猫被蛟龙似的棍状物联结在一起，强制分开时导致双方的的猫猫都未能满足而自闭\n\n'
                         user1_del = int(user1_data['hole'] / 2)
                         user2_del = int(user2_data['hole'] / 2)
                         text += f"📏 {user1_name}的猫猫深度减少{user1_del}cm\n"
@@ -281,7 +284,7 @@ class Battle:
                 text += get_add_text(winner_ture_add, winner_add_length, self.data_manager.get_user_data(winner_id))
 
                 loser_del_length = random_normal_distribution_int(1, 6, 1)
-                self.data_manager.del_length(loser_id, loser_del_length)
+                loser_del_length = self.data_manager.del_length(loser_id, loser_del_length)
                 text += f"📏 {loser_name}的长度减少{loser_del_length}cm，当前长度：{format_length(self.data_manager.get_user_data(loser_id)['length'])}\n"
             elif winner_type == 'mao' and loser_type == 'niu':
                 winner_user, loser_name = winner_data['user_name'], loser_data['niuniu_name']
@@ -296,7 +299,7 @@ class Battle:
                 text += f"📏 {winner_user}的猫猫深度增加{winner_add_length}cm，当前深度：{format_length(self.data_manager.get_user_data(winner_id)['hole'])}\n"
 
                 loser_del_length = random_normal_distribution_int(1, 6, 1)
-                self.data_manager.del_length(loser_id, loser_del_length)
+                loser_del_length = self.data_manager.del_length(loser_id, loser_del_length)
                 text += f"📏 {loser_name}的长度减少{loser_del_length}cm，当前长度：{format_length(self.data_manager.get_user_data(loser_id)['length'])}\n"
             elif winner_type == 'mao' and loser_type == 'mao':
                 winner_user, loser_user, loser_name = winner_data['user_name'], loser_data['user_name'], loser_data['niuniu_name']
@@ -316,7 +319,7 @@ class Battle:
                 
             if winner_data['items']['pills']:
                 self.data_manager.set_value(winner_id, ['items', 'pills'], False)
-                text += f"💰 六味地黄丸使用成功，本次胜利不获得金币\n"
+                text += "💰 六味地黄丸使用成功，本次胜利不获得金币\n"
             else:
                 winner_add_coins = random_normal_distribution_int(1, 21, 2)
                 self.data_manager.add_coins(winner_id, winner_add_coins)
@@ -335,12 +338,12 @@ class Battle:
                 winner_true_add = self.data_manager.add_length(group_id, winner_id, winner_add_length)
                 if winner_true_add < winner_add_length:
                     text += f"📏 {winner_name}劣势获胜，长度在被寄生虫蚕食后暴增了{winner_true_add}cm，当前长度：{format_length(self.data_manager.get_user_data(winner_id)['length'])}\n"
-                    text += f'🐛 各寄生虫窃取到了{winner_add_length - winner_true_add}cm，回馈到主人的牛牛中\n'
+                    text += f'🐛 寄生虫共分走了{winner_add_length - winner_true_add}cm，回馈到主人的牛牛中\n'
                 else:
                     text += f"📏 {winner_name}劣势获胜，长度暴增{winner_true_add}cm，当前长度：{format_length(self.data_manager.get_user_data(winner_id)['length'])}\n"
 
                 loser_del_length = random_normal_distribution_int(10, 21, 1)
-                self.data_manager.del_length(loser_id, loser_del_length)
+                loser_del_length = self.data_manager.del_length(loser_id, loser_del_length)
                 text += f"📏 {loser_name}优势落败，长度骤减{loser_del_length}cm，当前长度：{format_length(self.data_manager.get_user_data(loser_id)['length'])}\n"
             elif winner_type == 'mao' and loser_type == 'niu':
                 winner_user, loser_name = winner_data['user_name'], loser_data['niuniu_name']
@@ -355,7 +358,7 @@ class Battle:
                 text += f"📏 {winner_user}的猫猫由于劣势获胜，深度暴增{winner_add_length}cm，当前深度：{format_length(self.data_manager.get_user_data(winner_id)['hole'])}\n"
 
                 loser_del_length = random_normal_distribution_int(10, 21, 1)
-                self.data_manager.del_length(loser_id, loser_del_length)
+                loser_del_length = self.data_manager.del_length(loser_id, loser_del_length)
                 text += f"📏 {loser_name}优势落败，长度骤减{loser_del_length}cm，当前长度：{format_length(self.data_manager.get_user_data(loser_id)['length'])}\n"
             elif winner_type == 'mao' and loser_type == 'mao':
                 winner_user, loser_user, loser_name = winner_data['user_name'], loser_data['user_name'], loser_data['niuniu_name']
@@ -375,7 +378,7 @@ class Battle:
                 
             if winner_data['items']['pills']:
                 self.data_manager.set_value(winner_id, ['items', 'pills'], False)
-                text += f"💰 六味地黄丸使用成功，本次胜利不获得金币\n"
+                text += "💰 六味地黄丸使用成功，本次胜利不获得金币\n"
             else:
                 winner_add_coins = random_normal_distribution_int(20, 41, 2)
                 self.data_manager.add_coins(winner_id, winner_add_coins)

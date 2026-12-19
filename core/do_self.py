@@ -1,13 +1,13 @@
 import random
 import time
 
-from data.plugins.astrbot_plugin_douniuniu.core.data_manager import DataManager
-from data.plugins.astrbot_plugin_douniuniu.core.utils import random_normal_distribution_int, format_length, get_add_text
+from .data_manager import DataManager
+from .utils import format_length, get_add_text, random_normal_distribution_int
 
 
 class DoSelf:
-    def __init__(self):
-        self.data_manager = DataManager()
+    def __init__(self, data_manager: DataManager):
+        self.data_manager = data_manager
         self.probabilities_niu = {
             '长度增加硬度减少': 35,
             '增加双属性': 30,
@@ -80,7 +80,7 @@ class DoSelf:
             user_data = self.data_manager.get_user_data(user_id)
             remain_times = user_data['items']['viagra']
             if remain_times == 0:
-                text += f'💊 伟哥次数已用完\n'
+                text += '💊 伟哥次数已用完\n'
                 self.data_manager.set_value(user_id, ['time_recording', 'do_self'], time.time())
             else:
                 text += f'💊 伟哥使用成功，剩余{remain_times}次\n'
@@ -115,7 +115,7 @@ class DoSelf:
             text += f'🈚 {niuniu_name}的长度和硬度均没发生变化'
         elif result == '减少长度硬度不变':
             del_length = random_normal_distribution_int(1, 11, 2)
-            self.data_manager.del_length(user_id, del_length)
+            del_length = self.data_manager.del_length(user_id, del_length)
             user_data = self.data_manager.get_user_data(user_id)
             text += f"📏 {niuniu_name}的长度减少了{del_length}cm，当前长度：{format_length(user_data['length'])}\n"
             text += f'💪 {niuniu_name}的硬度没有发生变化'
@@ -123,7 +123,7 @@ class DoSelf:
             del_length = random_normal_distribution_int(1, 11, 2)
             del_hardness = random_normal_distribution_int(1, 4, 1)
             self.data_manager.del_hardness(user_id, del_hardness)
-            self.data_manager.del_length(user_id, del_length)
+            del_length = self.data_manager.del_length(user_id, del_length)
             user_data = self.data_manager.get_user_data(user_id)
             text += f"📏 {niuniu_name}的长度减少了{del_length}cm，当前长度：{format_length(user_data['length'])}\n"
             text += f"💪 {niuniu_name}的硬度减少了{del_hardness}级，当前硬度：{user_data['hardness']}级\n"
@@ -163,7 +163,7 @@ class DoSelf:
             text += f'🈚 {niuniu_name1}的长度和硬度均没发生变化'
         elif result == '减少长度硬度不变':
             del_length = random_normal_distribution_int(1, 11, 2)
-            self.data_manager.del_length(user1_id, del_length)
+            del_length = self.data_manager.del_length(user1_id, del_length)
             user_data = self.data_manager.get_user_data(user1_id)
             text += f"📏 {niuniu_name1}的长度减少了{del_length}cm，当前长度：{format_length(user_data['length'])}\n"
             text += f'💪 {niuniu_name1}的硬度没有发生变化'
@@ -171,7 +171,7 @@ class DoSelf:
             del_length = random_normal_distribution_int(1, 11, 2)
             del_hardness = random_normal_distribution_int(1, 4, 1)
             self.data_manager.del_hardness(user1_id, del_hardness)
-            self.data_manager.del_length(user1_id, del_length)
+            del_length = self.data_manager.del_length(user1_id, del_length)
             user_data = self.data_manager.get_user_data(user1_id)
             text += f"📏 {niuniu_name1}的长度减少了{del_length}cm，当前长度：{format_length(user_data['length'])}\n"
             text += f"💪 {niuniu_name1}的硬度减少了{del_hardness}级，当前硬度：{user_data['hardness']}级\n"
@@ -238,7 +238,7 @@ class DoSelf:
             user_data = self.data_manager.get_user_data(user_id)
             remain_times = user_data['items']['viagra']
             if remain_times == 0:
-                text += f'💊 伟哥次数已用完\n'
+                text += '💊 伟哥次数已用完\n'
                 self.data_manager.set_value(user_id, ['time_recording', 'do_self'], time.time())
             else:
                 text += f'💊 伟哥使用成功，剩余{remain_times}次\n'

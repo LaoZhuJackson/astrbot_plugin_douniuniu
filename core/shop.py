@@ -1,64 +1,22 @@
 import random
-import time
 
-from data.plugins.astrbot_plugin_douniuniu.core.data_manager import DataManager
-from data.plugins.astrbot_plugin_douniuniu.core.do_other import DoOther
-from data.plugins.astrbot_plugin_douniuniu.core.do_self import DoSelf
-from data.plugins.astrbot_plugin_douniuniu.core.utils import probabilistic_decision, get_add_text, check_cooldown, \
-    timestamp_to_hhmm, format_length
+from .catalog import ITEMS, VIAGRA_TIMES, unit_price
+from .data_manager import DataManager
+from .do_other import DoOther
+from .do_self import DoSelf
+from .utils import check_cooldown, format_length, get_add_text, probabilistic_decision
 
 
 class Shop:
-    def __init__(self):
-        self.data_manager = DataManager()
+    def __init__(self, data_manager: DataManager):
+        self.data_manager = data_manager
 
         self.max_len = 5
         self.exchange_realm = 0.2
-        self.viagra_times = 3
-        self.items = {
-            1: {"name": "伟哥", "price": 80, "description": f"无视冷却连续打胶/自摸{self.viagra_times}次"},
-            2: {"name": "迷幻菌子", "price": 150, "description": "使用后全群陷入迷幻，立即消耗本群5个人的打胶/自摸机会为自己打胶/自摸"},
-            3: {"name": "春天的药", "price": 150, "description": "使用后变得欲求不满，随机挑选5人为自己锁牛牛/吸猫猫"},
-            4: {"name": "黑店壮丁手术体验卡", "price": 100, "description": "获得一次乡下黑店的牛牛手术机会，30%概率长度翻倍，70%概率长度减半"},
-            5: {"name": "诊所壮丁手术体验卡", "price": 200, "description": "获得一次小镇诊所的牛牛手术机会，50%概率长度翻倍，50%概率长度减半"},
-            6: {"name": "医院壮丁手术体验卡", "price": 400, "description": "获得一次正规医院的牛牛手术机会，70%概率长度翻倍，30%概率长度减半"},
-            7: {"name": "六味地黄丸", "price": 100, "description": "下次由你主动发起的比划必胜"},
-            8: {"name": "负重沙袋", "price": 100, "description": "一个可以使牛牛下次锻炼效率翻倍的道具"},
-            9: {"name": "会跳的蛋", "price": 100, "description": "一个可以使猫猫下次锻炼效率翻倍的道具"},
-            10: {"name": "性转针筒", "price": 100, "description": "一针下去24h内牛牛将暂时缩腹为猫，期间打工金币翻倍，再次使用将变回牛牛"},
-            11: {"name": "牛牛转换器", "price": 500, "description": "可以交换评分和自己相差不超过20%的目标用户的牛牛属性"},
-            12: {"name": "猫猫转换器", "price": 500, "description": "可以交换评分和自己相差不超过20%的目标用户的猫猫属性"},
-            13: {"name": "春风精灵", "price": 50, "description": "1小时内每次冷却完毕自动打胶/自摸，输入“/春风精灵提醒 开/关”设置是否提醒"},
-            14: {"name": "牛牛盲盒", "price": 150, "description": "随机获得一件商品或金币奖励"},
-            15: {"name": "牛牛寄生虫", "price": 200, "description": "24小时内目标用户牛牛增长的长度会被你窃取，对方寄生虫越多窃取越少"},
-            16: {"name": "改名卡", "price": 50, "description": "修改牛牛的名字，名字需要在5个字以内"},
-            17: {"name": "商店8折优惠券", "price": 100, "description": "使用后接下来5分钟商店所有商品将对你打8折"},
-            18: {"name": "杀虫剂", "price": 40, "description": "使用后去掉一只牛牛寄生虫"},
-        }
-        self.do_self = DoSelf()
-        self.do_other = DoOther()
-
-    def get_items(self, user_id) -> str:
-        """获取所有商品的打印信息"""
-        user_data = self.data_manager.get_user_data(user_id)
-        is_discount = user_data['items'].get('20off', False)
-
-        text = "🏬 牛牛商城 🏪\n"
-        if is_discount:
-            text += "🎉 8折优惠生效中！\n"
-
-        for key, value in self.items.items():
-            if is_discount:
-                discount_price = int(value['price'] * 0.8)
-                text += f"🛒 {key}. {value['name']} 💰️ ~{value['price']}~ -> {discount_price}\n"
-            else:
-                text += f"🛒 {key}. {value['name']} 💰️ {value['price']}\n"
-            text += f"      {value['description']}\n"
-            
-        money = user_data['coins']
-        text += f'👛 持有金币：{money}\n'
-        text += '发送“/购买 编号 数量”购买对应道具，不填数量将默认买1个'
-        return text
+        self.viagra_times = VIAGRA_TIMES
+        self.items = ITEMS
+        self.do_self = DoSelf(data_manager)
+        self.do_other = DoOther(data_manager)
 
     def purchase(self, user_id, item_id, num) -> str:
         """购买道具"""
@@ -70,11 +28,8 @@ class Shop:
         user_data = self.data_manager.get_user_data(user_id)
         user_money = user_data['coins']
         
-        if user_data['items']['20off']:
-            need_money = int(self.items[item_id]['price'] * num * 0.8)
-        else:
-            need_money = self.items[item_id]['price'] * num
-            
+        need_money = unit_price(item_id, user_data["items"]["20off"]) * num
+
         if user_money < need_money:
             return f'❌ 当前持有金币：{user_money}，需要{need_money}金币才能购买{num}个{self.items[item_id]["name"]}'
 
@@ -140,9 +95,8 @@ class Shop:
             text += f"❌ 使用失败，传入数字大于当前寄生虫数量：{len(exist_drone)}\n"
         elif num == len(exist_drone):
             self.data_manager.remove_drone(user_id, num)
-            text += f"✅ 使用成功，杀死了全部寄生虫\n"
+            text += "✅ 使用成功，杀死了全部寄生虫\n"
         elif num > 0:
-            num = len(exist_drone)
             self.data_manager.remove_drone(user_id, num)
             text += f"✅ 使用成功，杀死了前{num}个寄生虫\n"
         return text
@@ -152,12 +106,12 @@ class Shop:
         text = ''
         user_data = self.data_manager.get_user_data(user_id)
         if user_data['items_num']['六味地黄丸'] < 1:
-            text += f"❌ 你没有“六味地黄丸”，输入“/牛牛商城”查看购买\n"
+            text += "❌ 你没有“六味地黄丸”，输入“/牛牛商城”查看购买\n"
             return text
         user_data['items_num']['六味地黄丸'] -= 1
         user_data['items']['pills'] = True
         self.data_manager.save_user_data(user_id, user_data)
-        text += f"✅ 使用成功，下次由你发起的决斗必胜\n"
+        text += "✅ 使用成功，下次由你发起的决斗必胜\n"
         return text
 
     def use_big_d(self, group_id, user_id, success_prob: float) -> str:
@@ -180,13 +134,13 @@ class Shop:
         if is_add:
             add_length = user_data['length']
             true_add = self.data_manager.add_length(group_id, user_id, add_length)
-            text += f"🏥 手术成功\n"
+            text += "🏥 手术成功\n"
             new_user_data = self.data_manager.get_user_data(user_id)
             text += get_add_text(true_add, add_length, new_user_data)
         else:
             del_length = int(user_data['length'] / 2)
             self.data_manager.del_length(user_id, del_length)
-            text += f"🏥 手术失败\n"
+            text += "🏥 手术失败\n"
             text += f"📏 {user_data['niuniu_name']}长度减半，当前长度：{format_length(self.data_manager.get_user_data(user_id)['length'])}"
         return text
 
@@ -234,9 +188,7 @@ class Shop:
             user1_data['hardness'] = temp_data['hardness']
             self.data_manager.save_user_data(user1_id, user1_data)
             self.data_manager.save_user_data(user2_id, user2_data)
-            self.data_manager.update_rank(user1_id)
-            self.data_manager.update_rank(user2_id)
-            text += f"✅ 牛牛交换成功\n"
+            text += "✅ 牛牛交换成功\n"
         else:
             text += f"❌ 交换对象的评分需要在{round(user1_score * (1 - self.exchange_realm),2)}~{round(user1_score * (1 + self.exchange_realm),2)}之间"
         return text
@@ -264,7 +216,7 @@ class Shop:
             user1_data['sensitivity'] = temp_data['sensitivity']
             self.data_manager.save_user_data(user1_id, user1_data)
             self.data_manager.save_user_data(user2_id, user2_data)
-            text += f"✅ 猫猫交换成功\n"
+            text += "✅ 猫猫交换成功\n"
         else:
             text += f"❌ 交换对象的评分需要在{user1_score * (1 - self.exchange_realm)}~{user1_score * (1 + self.exchange_realm)}之间"
         return text
@@ -294,21 +246,21 @@ class Shop:
         if user_data['items_num'][item] < 1:
             text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
             return text
-        user_data['items_num'][item] -= 1
         rank_all = self.data_manager.get_group_rank_all(group_id)
         can_do_self_list = []
         for other_user_id in rank_all:
             other_data = self.data_manager.get_user_data(other_user_id)
-            if check_cooldown(other_data['time_recording']['do_self'], do_self_cd)[0]:
-                if other_user_id != user_id:
-                    can_do_self_list.append(other_user_id)
+            if other_data and other_user_id != user_id and check_cooldown(other_data['time_recording']['do_self'], do_self_cd)[0]:
+                can_do_self_list.append(other_user_id)
         if len(can_do_self_list) == 0:
             text += '❌ 本群没有人可以打胶/自摸\n'
             return text
         if len(can_do_self_list) < 5:
             text += '⚠️ 本群可以打胶/自摸人数不足5人\n'
         text += '\n'
-        for can_do_id in can_do_self_list:
+        self.data_manager.use_item(user_id, ["items_num", item])
+        candidates = can_do_self_list
+        for can_do_id in random.sample(candidates, min(5, len(candidates))):
             text += f'👻 使用了{self.data_manager.get_user_data(can_do_id)["user_name"]}的机会\n'
             if not user_data['items']['transfer']:
                 text += self.do_self.do_self_niu_mushroom(group_id, user_id, can_do_id)
@@ -325,21 +277,21 @@ class Shop:
         if user_data['items_num'][item] < 1:
             text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
             return text
-        user_data['items_num'][item] -= 1
         rank_all = self.data_manager.get_group_rank_all(group_id)
         can_do_other_list = []
         for other_user_id in rank_all:
             other_data = self.data_manager.get_user_data(other_user_id)
-            if check_cooldown(other_data['time_recording']['do_other'], do_other_cd)[0]:
-                if other_user_id != user_id:
-                    can_do_other_list.append(other_user_id)
+            if other_data and other_user_id != user_id and check_cooldown(other_data['time_recording']['do_other'], do_other_cd)[0]:
+                can_do_other_list.append(other_user_id)
         if len(can_do_other_list) == 0:
             text += '❌ 本群没有人可以锁牛牛/吸猫猫\n'
             return text
         if len(can_do_other_list) < 5:
             text += '⚠️ 本群可以锁牛牛/吸猫猫人数不足5人\n'
         text += '\n'
-        for can_do_id in can_do_other_list:
+        self.data_manager.use_item(user_id, ["items_num", item])
+        candidates = can_do_other_list
+        for can_do_id in random.sample(candidates, min(5, len(candidates))):
             text += f'👻 使用了{self.data_manager.get_user_data(can_do_id)["user_name"]}的机会\n'
             if not user_data['items']['transfer']:
                 text += self.do_other.do_other_niu(group_id, can_do_id, user_id, do_other_cd)
@@ -359,12 +311,12 @@ class Shop:
         if user_data['items_num'][item] < 1:
             text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
             return text
-        user_data['items_num'][item] -= 1
         if user_data['items']['sandbag']:
             text += f"❌ 你已经使用过了{item}，快去锻炼试试效果吧\n"
         else:
+            user_data['items_num'][item] -= 1
             user_data['items']['sandbag'] = True
-            text += f"✅ 使用成功，下次牛牛锻炼效果翻倍\n"
+            text += "✅ 使用成功，下次牛牛锻炼效果翻倍\n"
         self.data_manager.save_user_data(user_id, user_data)
         return text
 
@@ -379,67 +331,11 @@ class Shop:
         if user_data['items_num'][item] < 1:
             text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
             return text
-        user_data['items_num'][item] -= 1
         if user_data['items']['jump_egg']:
             text += f"❌ 你已经使用过了{item}，快去锻炼试试效果吧\n"
         else:
+            user_data['items_num'][item] -= 1
             user_data['items']['jump_egg'] = True
-            text += f"✅ 使用成功，下次猫猫锻炼效果翻倍\n"
-        self.data_manager.save_user_data(user_id, user_data)
-        return text
-
-    def use_trans(self, user_id) -> str:
-        """使用性转针筒"""
-        user_data = self.data_manager.get_user_data(user_id)
-        text = ''
-        item = '性转针筒'
-        if user_data['items_num'][item] < 1:
-            text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
-            return text
-        user_data['items_num'][item] -= 1
-        if not user_data['items']['transfer']:
-            user_data['time_recording']['start_trans'] = time.time()
-        user_data['items']['transfer'] = False if user_data['items']['transfer'] else True
-        if user_data['items']['transfer']:
-            text += f"👧 手术很成功！成功变成美少女\n"
-        else:
-            text += f"👦 手术很成功！你再次找回了自己的牛牛\n"
-        self.data_manager.save_user_data(user_id, user_data)
-        return text
-
-    def use_fling(self, user_id) -> str:
-        """使用春风精灵"""
-        user_data = self.data_manager.get_user_data(user_id)
-        text = ''
-        item = '春风精灵'
-        if user_data['items_num'][item] < 1:
-            text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
-            return text
-        user_data['items_num'][item] -= 1
-        can_elf, _ = check_cooldown(user_data['time_recording']['start_elf'], 3600)
-        if can_elf:
-            user_data['time_recording']['start_elf'] = time.time()
-            name = "猫猫" if user_data['items']['transfer'] else "牛牛"
-            text += f"🧚 使用成功，接下来一个小时将{name}交给精灵照顾吧\n"
-        else:
-            text += f"❌ 无需使用，春风精灵仍在工作中\n"
-        self.data_manager.save_user_data(user_id, user_data)
-        return text
-
-    def use_20off(self, user_id) -> str:
-        """使用八折优惠券"""
-        user_data = self.data_manager.get_user_data(user_id)
-        text = ''
-        item = '商店8折优惠券'
-        if user_data['items_num'][item] < 1:
-            text += f"❌ 你没有“{item}”，输入“/牛牛商城”查看购买\n"
-            return text
-        user_data['items_num'][item] -= 1
-        if user_data['items']['20off']:
-            text += f"❌ 无需使用，仍然在打折时间内，8折结束时间{timestamp_to_hhmm(user_data['time_recording']['start_20off']+300)}"
-        else:
-            user_data['time_recording']['start_20off'] = time.time()
-            user_data['items']['20off'] = True
-            text += "🎫 使用成功，接下来五分钟商店全部商品八折"
+            text += "✅ 使用成功，下次猫猫锻炼效果翻倍\n"
         self.data_manager.save_user_data(user_id, user_data)
         return text

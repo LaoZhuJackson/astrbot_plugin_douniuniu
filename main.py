@@ -1,60 +1,65 @@
-import asyncio
 import time
-import json
+from pathlib import Path
 
-from astrbot.api.event import filter, AstrMessageEvent
-from astrbot.api.star import Context, Star, register
 from astrbot.api import AstrBotConfig
-from astrbot.core.message.components import At
-import astrbot.api.message_components as Comp
-from astrbot.core.message.message_event_result import MessageChain
-from astrbot.core.star.filter.event_message_type import EventMessageType
-from data.plugins.astrbot_plugin_douniuniu.core.data_manager import DataManager
+from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event.filter import EventMessageType
+from astrbot.api.message_components import At
+from astrbot.api.star import Context, Star, StarTools
+
 from .core.battle import Battle
-from .core.do_other import DoOther
-from .core.do_self import DoSelf
+from .core.data_manager import DataManager
+from .core.scheduler import TimerService
 from .core.shop import Shop
-from .core.utils import format_length, is_timestamp_today, random_normal_distribution_int, check_cooldown
+from .core.timers import (
+    ACTIVITIES,
+    HOUR,
+    LABELS,
+    activity_left,
+    begin_activity,
+    settle,
+    use_effect,
+)
+from .core.utils import (
+    check_cooldown,
+    format_length,
+    is_timestamp_today,
+    random_normal_distribution_int,
+)
+
+ASSET_DIR = Path(__file__).resolve().parent / "asset"
 
 
-@register("douniuniu", "laozhu", "培养你的牛牛，然后塔塔开！", "0.0.2")
 class DouNiuniuPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
         self.config = config
-        self.data_manager = DataManager()
-        self.battle = Battle()
-        self.shop = Shop()
-        self.do_self = DoSelf()
-        self.do_other = DoOther()
-        self.task = {}
+        directory = StarTools.get_data_dir("douniuniu")
+        path = directory / "user.yaml"
+        legacy = directory.parents[1] / "douniuniu_plugin" / "user.yaml"
+        if not path.exists() and legacy.is_file():
+            path = legacy
+        self.data_manager = DataManager(path, config["trans_time"])
+        self.battles = Battle(self.data_manager)
+        self.shop = Shop(self.data_manager)
+        self.do_self = self.shop.do_self
+        self.do_other = self.shop.do_other
+        self.timers = TimerService(context, self.data_manager, self.do_self, config)
+
+    async def initialize(self):
+        self.timers.restore()
 
     def check_group_enable(self, group_id):
-        return self.data_manager.get_group_data(group_id)['plugin_enabled']
+        return self.data_manager.get_group_data(group_id)["plugin_enabled"]
 
-    def is_superuser(self, user_id: str) -> bool:
-        """检查是否为bot超级用户"""
-        # 1. 检查插件自身的配置项
-        if user_id in self.config.get('superusers', []):
-            return True
-        # 2. 兼容原作者的 cmd_config.json（以防万一）
-        try:
-            with open("data/cmd_config.json", 'r', encoding='utf-8') as f:
-                cmd_config = json.load(f)
-            if user_id in cmd_config.get("admins_id", []):
-                return True
-        except Exception:
-            pass
-        return False
+    def is_superuser(self, event):
+        return event.is_admin() or event.get_sender_id() in map(str, self.config.get("superusers", []))
 
-    def is_niuniu_admin(self, group_id: str, user_id: str) -> bool:
-        """检查是否为牛牛管理员或超级用户"""
-        if self.is_superuser(user_id):
+    def is_niuniu_admin(self, group_id, event):
+        if self.is_superuser(event):
             return True
-        manager_list = self.data_manager.get_group_data(group_id).get('manager', [])
-        if user_id in manager_list:
-            return True
-        return False
+        managers = self.data_manager.get_group_data(group_id).get("manager", [])
+        return event.get_sender_id() in map(str, managers)
 
     @filter.command("创建牛牛", alias={'创建'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -70,7 +75,7 @@ class DouNiuniuPlugin(Star):
 
         user_data = self.data_manager.get_user_data(user_id)
         if user_data != {}:
-            text = f"⚠️ 你已经创建过牛牛啦！"
+            text = "⚠️ 你已经创建过牛牛啦！"
             yield event.plain_result(text)
             return
 
@@ -83,18 +88,17 @@ class DouNiuniuPlugin(Star):
     async def force_register_bull(self, event: AstrMessageEvent):
         """强制为对方创建牛牛，仅管理员，需要@"""
         group_id = event.get_group_id()
-        user_id_sender = event.get_sender_id()
         
         if not self.check_group_enable(group_id):
             yield event.plain_result("❌ 牛牛插件未启用")
             return
             
-        if not self.is_niuniu_admin(group_id, user_id_sender):
+        if not self.is_niuniu_admin(group_id, event):
             yield event.plain_result("❌ 权限不足，需要牛牛管理员或超级用户权限")
             return
 
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 target_id = str(comp.qq)
                 user_name = comp.name or f"用户{target_id}"
                 
@@ -105,12 +109,12 @@ class DouNiuniuPlugin(Star):
                     return
                 else:
                     if target_id not in self.data_manager.get_group_rank_all(group_id):
-                        yield event.plain_result(f'❌ 他的牛牛未加入本群，执行强制入群')
+                        yield event.plain_result('❌ 他的牛牛未加入本群，执行强制入群')
                         user_data = self.data_manager.get_user_data(target_id)
                         user_trans = user_data['items']['transfer']
                         name = '猫猫' if user_trans else '牛牛'
                         icon = '🐈️' if user_trans else '🐂'
-                        self.data_manager.update_rank(target_id)
+                        self.data_manager.add_in_group(target_id, group_id)
                         if not user_trans:
                             yield event.plain_result(
                                 f"{icon} 你拉着长度为{user_data['length']}cm，硬度为{user_data['hardness']}的{name}强制加入了本群")
@@ -119,9 +123,9 @@ class DouNiuniuPlugin(Star):
                                 f"{icon} 你拉着深度为{user_data['hole']}cm，敏感度为{user_data['sensitivity']}的{name}强制加入了本群")
                         return
                     else:
-                        yield event.plain_result(f"❌ 对方的牛牛已在本群")
+                        yield event.plain_result("❌ 对方的牛牛已在本群")
                         return
-        yield event.plain_result(f'❌ 需要@强制创建对象')
+        yield event.plain_result('❌ 需要@强制创建对象')
 
     @filter.command("牛牛进群", alias={'进群', '加入牛牛', '牛牛加入', '猫猫进群'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -133,7 +137,6 @@ class DouNiuniuPlugin(Star):
             return
 
         user_id = event.get_sender_id()
-        user_name = event.get_sender_name()
 
         user_data = self.data_manager.get_user_data(user_id)
         if user_data == {}:
@@ -148,7 +151,6 @@ class DouNiuniuPlugin(Star):
                 name = '猫猫' if user_trans else '牛牛'
                 icon = '🐈️' if user_trans else '🐂'
                 self.data_manager.add_in_group(user_id, group_id)
-                self.data_manager.update_rank(user_id)
                 if not user_trans:
                     yield event.plain_result(
                         f"{icon} 你带着长度为{user_data['length']}cm，硬度为{user_data['hardness']}的{name}加入了本群")
@@ -185,13 +187,18 @@ class DouNiuniuPlugin(Star):
 
     @filter.command("添加牛牛管理员", alias={'添加'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def add_manager(self, event: AstrMessageEvent, target_id: str, group_id: str):
+    async def add_manager(self, event: AstrMessageEvent, group_id: str, target_id: str = ""):
         """向指定群里添加指定管理员"""
-        user_id_sender = event.get_sender_id()
-        if not self.is_niuniu_admin(group_id, user_id_sender):
-            yield event.plain_result("❌ 权限不足，需要牛牛管理员或超级用户权限")
+        targets = [str(c.qq) for c in event.message_obj.message if isinstance(c, At) and str(c.qq) != event.get_self_id()]
+        if targets:
+            target_id = targets[0]
+        if not group_id.isdecimal() or not target_id.isdecimal() or len(targets) > 1:
+            yield event.plain_result("用法：/添加牛牛管理员 群号 管理员QQ（或@一人）")
             return
-            
+        if not self.is_superuser(event):
+            yield event.plain_result("❌ 仅超级用户可变更牛牛管理员")
+            return
+
         group_data = self.data_manager.get_group_data(group_id)
         if target_id in group_data['manager']:
             yield event.plain_result(f"❌ {target_id}已是目标群的牛牛管理员")
@@ -201,13 +208,18 @@ class DouNiuniuPlugin(Star):
 
     @filter.command("删除牛牛管理员", alias={'删除'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def del_manager(self, event: AstrMessageEvent, target_id: str, group_id: str):
+    async def del_manager(self, event: AstrMessageEvent, group_id: str, target_id: str = ""):
         """向指定群里删除指定管理员"""
-        user_id_sender = event.get_sender_id()
-        if not self.is_niuniu_admin(group_id, user_id_sender):
-            yield event.plain_result("❌ 权限不足，需要牛牛管理员或超级用户权限")
+        targets = [str(c.qq) for c in event.message_obj.message if isinstance(c, At) and str(c.qq) != event.get_self_id()]
+        if targets:
+            target_id = targets[0]
+        if not group_id.isdecimal() or not target_id.isdecimal() or len(targets) > 1:
+            yield event.plain_result("用法：/删除牛牛管理员 群号 管理员QQ（或@一人）")
             return
-            
+        if not self.is_superuser(event):
+            yield event.plain_result("❌ 仅超级用户可变更牛牛管理员")
+            return
+
         group_data = self.data_manager.get_group_data(group_id)
         if target_id not in group_data['manager']:
             yield event.plain_result(f"❌ {target_id}并不是目标群的牛牛管理员")
@@ -218,71 +230,71 @@ class DouNiuniuPlugin(Star):
     @filter.command("牛牛帮助", alias={'帮助', '文档', '牛牛文档', '菜单', '牛牛菜单'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
     async def show_help(self, event: AstrMessageEvent):
-        """显示帮助文档"""
-        yield event.image_result('data/plugins/astrbot_plugin_douniuniu/help.jpg')
+        """发送一张独立的斗牛牛指令菜单。"""
+        yield event.image_result(str(ASSET_DIR / "menu.png"))
 
     @filter.command("开启牛牛", alias={'开启', '启用', '牛牛开启', '启用牛牛', '牛牛启用', '启动'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
     async def enable_niuniu(self, event: AstrMessageEvent):
         """开启本群牛牛功能"""
-        user_id = event.get_sender_id()
         group_id = event.get_group_id()
         
-        if not self.is_niuniu_admin(group_id, user_id):
-            yield event.plain_result(f"❌ 你不是本群的牛牛管理员，无法开启牛牛插件")
+        if not self.is_niuniu_admin(group_id, event):
+            yield event.plain_result("❌ 你不是本群的牛牛管理员，无法开启牛牛插件")
         else:
             self.data_manager.set_group_enabled(group_id, True)
             yield event.plain_result(
-                f"🔓️ 牛牛插件已开启\n\n🔗 本插件github链接：https://github.com/LaoZhuJackson/astrbot_plugin_douniuniu#\n🌟 欢迎来点星星，提需求和提交bug━(*｀∀´*)ノ亻!")
+                "🔓️ 牛牛插件已开启\n\n🔗 本插件github链接：https://github.com/LaoZhuJackson/astrbot_plugin_douniuniu#\n🌟 欢迎来点星星，提需求和提交bug━(*｀∀´*)ノ亻!")
 
     @filter.command("关闭牛牛", alias={'关闭', '牛牛关闭'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
     async def disable_niuniu(self, event: AstrMessageEvent):
         """关闭本群牛牛功能"""
-        user_id = event.get_sender_id()
         group_id = event.get_group_id()
         
-        if not self.is_niuniu_admin(group_id, user_id):
-            yield event.plain_result(f"❌ 你不是本群的牛牛管理员，无法关闭牛牛插件")
+        if not self.is_niuniu_admin(group_id, event):
+            yield event.plain_result("❌ 你不是本群的牛牛管理员，无法关闭牛牛插件")
         else:
             self.data_manager.set_group_enabled(group_id, False)
-            yield event.plain_result(f"🔒 牛牛插件已关闭")
+            yield event.plain_result("🔒 牛牛插件已关闭")
 
     @filter.command("注销牛牛", alias={'注销'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def delete_niuniu(self, event: AstrMessageEvent, who: str = None):
+    async def delete_niuniu(self, event: AstrMessageEvent, who: str = ""):
         """注销自己或其他用户的牛牛并清空对应排行榜"""
         user_id = event.get_sender_id()
         group_id = event.get_group_id()
         
         if not who:
             for comp in event.message_obj.message:
-                if isinstance(comp, At):
+                if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                     target_id = str(comp.qq)
-                    if not self.is_niuniu_admin(group_id, user_id):
-                        yield event.plain_result(f"❌ 你不是本群的牛牛管理员，无法注销其他用户")
+                    if not self.is_niuniu_admin(group_id, event):
+                        yield event.plain_result("❌ 你不是本群的牛牛管理员，无法注销其他用户")
                         return
                     other_data = self.data_manager.get_user_data(target_id)
                     if not other_data:
-                        yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                        yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                         return
                     if target_id not in self.data_manager.get_group_rank_all(group_id):
-                        yield event.plain_result(f'❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
+                        yield event.plain_result('❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
                         return
                     self.data_manager.delete_user(target_id)
+                    self.timers.cancel_user(target_id)
                     yield event.plain_result(f"✅ 注销用户 {other_data['user_name']} 成功\n")
                     return
-            yield event.plain_result(f"❌ 注销他人牛牛需要管理员权限且@需要注销的人\n如果需要注销自己，输入“/注销 自己”")
+            yield event.plain_result("❌ 注销他人牛牛需要管理员权限且@需要注销的人\n如果需要注销自己，输入“/注销 自己”")
         else:
             if who == "自己":
                 sender_data = self.data_manager.get_user_data(user_id)
                 if not sender_data:
-                    yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
                     return
                 self.data_manager.delete_user(user_id)
+                self.timers.cancel_user(user_id)
                 yield event.plain_result(f"✅ 注销用户 {sender_data['user_name']} 成功\n")
             else:
-                yield event.plain_result(f"❌ 注销他人牛牛需要管理员权限且@需要注销的人\n如果需要注销自己，输入“/注销 自己”")
+                yield event.plain_result("❌ 注销他人牛牛需要管理员权限且@需要注销的人\n如果需要注销自己，输入“/注销 自己”")
 
     @filter.command("牛牛决斗", alias={'比划比划', '🤺', '比划', '决斗', '击剑'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -296,10 +308,10 @@ class DouNiuniuPlugin(Star):
         sender_id = event.get_sender_id()
         sender_data = self.data_manager.get_user_data(sender_id)
         if not sender_data:
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         if sender_id not in self.data_manager.get_group_rank_all(group_id):
-            yield event.plain_result(f'❌ 你的牛牛还没加入本群，输入“/牛牛进群”将牛牛加入本群')
+            yield event.plain_result('❌ 你的牛牛还没加入本群，输入“/牛牛进群”将牛牛加入本群')
             return
         name = "猫猫" if self.data_manager.get_user_data(sender_id)['items']['transfer'] else "牛牛"
         if self.is_work(sender_id):
@@ -311,14 +323,14 @@ class DouNiuniuPlugin(Star):
             
         target_id = ''
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 target_id = str(comp.qq)
                 other_data = self.data_manager.get_user_data(target_id)
                 if not other_data:
-                    yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                     return
                 if target_id not in self.data_manager.get_group_rank_all(group_id):
-                    yield event.plain_result(f'❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
+                    yield event.plain_result('❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
                     return
                 name = "猫猫" if self.data_manager.get_user_data(target_id)['items']['transfer'] else "牛牛"
                 if self.is_work(target_id):
@@ -329,7 +341,7 @@ class DouNiuniuPlugin(Star):
                     return
                     
         if not target_id:
-            yield event.plain_result(f'❌ 需要@一个与你决斗的人')
+            yield event.plain_result('❌ 需要@一个与你决斗的人')
             return
             
         sender_trans = sender_data['items']['transfer']
@@ -345,7 +357,7 @@ class DouNiuniuPlugin(Star):
             yield event.plain_result(f'{icon} 他的{name}不在本群，需要对方输入“/{name}进群”让他的{name}加入本群')
             return
 
-        yield event.plain_result(self.battle.user1_vs_user2(group_id, sender_id, target_id))
+        yield event.plain_result(self.battles.user1_vs_user2(group_id, sender_id, target_id))
 
     @filter.command("牛牛取名", alias={'取名', '改名', '名称', '牛牛改名'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -358,7 +370,7 @@ class DouNiuniuPlugin(Star):
         user_id = event.get_sender_id()
         user_data = self.data_manager.get_user_data(user_id)
         if not user_data:
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_rename_card(user_id, name, self.config))
 
@@ -382,10 +394,12 @@ class DouNiuniuPlugin(Star):
         text += f"👛 持有金币：{user_data['coins']}\n"
         text += f"🥊 当前连胜：{user_data['current_win_count']}次\n"
         text += f"🗡️ 最高连胜：{user_data['win_count']}次\n"
-        _, remain_work = check_cooldown(user_data['time_recording']['start_work'][0], user_data['time_recording']['start_work'][1])
-        _, remain_exercise = check_cooldown(user_data['time_recording']['start_exercise'][0], user_data['time_recording']['start_exercise'][1])
-        remain_work = "未工作" if remain_work == '0秒' else remain_work
-        remain_exercise = "未锻炼" if remain_exercise == '0秒' else remain_exercise
+        work_done, remain_work = check_cooldown(*user_data["time_recording"]["start_work"][:2])
+        exercise_done, remain_exercise = check_cooldown(*user_data["time_recording"]["start_exercise"][:2])
+        if work_done:
+            remain_work = "未工作"
+        if exercise_done:
+            remain_exercise = "未锻炼"
         text += f"🥵 打工时长剩余：{remain_work}\n"
         text += f"🦶 锻炼时长剩余：{remain_exercise}\n"
 
@@ -408,7 +422,7 @@ class DouNiuniuPlugin(Star):
         user_id = event.get_sender_id()
         user_name = event.get_sender_name()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
 
         yield event.plain_result(self.get_info(user_id, user_name))
@@ -422,13 +436,13 @@ class DouNiuniuPlugin(Star):
             yield event.plain_result("❌ 牛牛插件未启用")
             return
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 user_id = str(comp.qq)
                 if not self.data_manager.get_user_data(user_id):
-                    yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                     return
                 if user_id not in self.data_manager.get_group_rank_all(group_id):
-                    yield event.plain_result(f'❌ 他的牛牛未加入本群，无法查看')
+                    yield event.plain_result('❌ 他的牛牛未加入本群，无法查看')
                     return
                 user_name = self.data_manager.get_group_rank_all(group_id)[user_id][0]
                 yield event.plain_result(self.get_info(user_id, user_name))
@@ -447,10 +461,10 @@ class DouNiuniuPlugin(Star):
         user_id = event.get_sender_id()
         user_data = self.data_manager.get_user_data(user_id)
         if not user_data:
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         if is_timestamp_today(user_data['time_recording']['sign']):
-            yield event.plain_result(f'🥰 你今天已经签过到啦！')
+            yield event.plain_result('🥰 你今天已经签过到啦！')
             return
         timestamp = time.time()
         user_data['time_recording']['sign'] = timestamp
@@ -465,36 +479,18 @@ class DouNiuniuPlugin(Star):
 
     @filter.command("牛牛商城", alias={'商城', '商店', '牛牛商店'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def show_store(self, event: AstrMessageEvent, output_type: str = 'image'):
-        """展示商城的所有商品"""
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
+    async def show_store(self, event: AstrMessageEvent):
+        """按照当前用户的优惠状态发送一张商城价目表。"""
+        if not self.check_group_enable(event.get_group_id()):
             yield event.plain_result("❌ 牛牛插件未启用")
             return
-        user_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+        user = self.data_manager.get_user_data(event.get_sender_id())
+        if not user:
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
 
-        user_data = self.data_manager.get_user_data(user_id)
-        if output_type == 'image':
-            money = user_data['coins']
-            text = f'👛 当前持有金币：{money}'
-
-            # 判断是否拥有8折buff，切换打折图片
-            if user_data['items'].get('20off', False):
-                image_path = "data/plugins/astrbot_plugin_douniuniu/store_items_sale.jpeg"
-            else:
-                image_path = "data/plugins/astrbot_plugin_douniuniu/store_items.jpg"
-
-            chain = [
-                Comp.Reply(id=user_id),
-                Comp.Image.fromFileSystem(image_path),
-                Comp.Plain(text)
-            ]
-            yield event.chain_result(chain)
-        else:
-            yield event.plain_result(self.shop.get_items(user_id))
+        filename = "store_sale.png" if user["items"]["20off"] else "store.png"
+        yield event.image_result(str(ASSET_DIR / filename))
 
     @filter.command("购买")
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -506,7 +502,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
 
         yield event.plain_result(self.shop.purchase(user_id, items_id, num))
@@ -521,7 +517,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
 
         user_data = self.data_manager.get_user_data(user_id)
@@ -550,7 +546,7 @@ class DouNiuniuPlugin(Star):
     async def admin_get_money(self, event: AstrMessageEvent, money: int):
         """bot持有者专用，向账户添加金币"""
         user_id = event.get_sender_id()
-        if not self.is_superuser(user_id):
+        if not self.is_superuser(event):
             yield event.plain_result("❌ 权限不足，此命令仅限超级用户(Bot管理员)使用")
             return
             
@@ -560,7 +556,7 @@ class DouNiuniuPlugin(Star):
             return
             
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
 
         self.data_manager.add_coins(user_id, money)
@@ -577,10 +573,10 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         if user_id not in self.data_manager.get_group_rank_all(group_id):
-            yield event.plain_result(f'❌ 你的牛牛还没加入本群，输入“/牛牛进群”将牛牛加入本群')
+            yield event.plain_result('❌ 你的牛牛还没加入本群，输入“/牛牛进群”将牛牛加入本群')
             return
         user_data = self.data_manager.get_user_data(user_id)
         name = "猫猫" if user_data['items']['transfer'] else "牛牛"
@@ -610,14 +606,17 @@ class DouNiuniuPlugin(Star):
             yield event.plain_result("❌ 牛牛插件未启用")
             return
         user1_id = event.get_sender_id()
+        if not self.data_manager.get_user_data(user1_id):
+            yield event.plain_result("❌ 请先输入 /创建牛牛")
+            return
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 user2_id = str(comp.qq)
                 if not self.data_manager.get_user_data(user2_id):
-                    yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                     return
                 if user2_id not in self.data_manager.get_group_rank_all(group_id):
-                    yield event.plain_result(f'❌ 他的牛牛未加入本群，无法进行操作')
+                    yield event.plain_result('❌ 他的牛牛未加入本群，无法进行操作')
                     return
                 target_data = self.data_manager.get_user_data(user2_id)
                 name = "猫猫" if target_data['items']['transfer'] else "牛牛"
@@ -635,129 +634,70 @@ class DouNiuniuPlugin(Star):
                 return
         yield event.plain_result("操作需要@想要操作的人")
 
-    @filter.command("锻炼", alias={'牛牛锻炼', '猫猫锻炼'})
-    @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def do_exercise(self, event: AstrMessageEvent, hours: int = 1):
-        """让牛牛/猫猫强身健体"""
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
-            yield event.plain_result("❌ 牛牛插件未启用")
-            return
-        user_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
-            return
-        if hours * 3600 > self.config['max_exercise_hours'] or hours < 1:
-            yield event.plain_result(f'❌ 锻炼时长范围需要在1~{int(self.config["max_exercise_hours"]/3600)}小时')
-            return
-
-        user_data = self.data_manager.get_user_data(user_id)
-        name = "猫猫" if user_data['items']['transfer'] else "牛牛"
-        text = ''
-        can_exercise, remain_text = check_cooldown(user_data['time_recording']['start_exercise'][0],
-                                               user_data['time_recording']['start_exercise'][1])
-        if can_exercise:
-            user_data['time_recording']['start_exercise'][0] = time.time()
-            user_data['time_recording']['start_exercise'][1] = hours * 3600
-            if user_data['items']['transfer']:
-                if user_data['items']['jump_egg']:
-                    reward = 3 * 2 * hours
-                    user_data['items']['jump_egg'] = False
-                else:
-                    reward = 3 * hours
-                user_data['sensitivity'] += reward
-                text += f"💦 猫猫将会在跳蛋的帮助下锻炼了{hours}小时，敏感度增加{reward}级\n"
-            else:
-                if user_data['items']['sandbag']:
-                    reward = 3 * 2 * hours
-                    user_data['items']['sandbag'] = False
-                else:
-                    reward = 3 * hours
-                user_data['hardness'] += reward
-                text += f"💦 牛牛将会在沙袋的帮助下锻炼了{str(hours)}小时，硬度增加{reward}级\n"
-            self.data_manager.save_user_data(user_id, user_data)
-            yield event.plain_result(text)
-
-            async def after_exercise():
-                user_data = self.data_manager.get_user_data(user_id)
-                sleep_time = user_data['time_recording']['start_exercise'][1] + 5
-                await asyncio.sleep(sleep_time)
-
-                user_data = self.data_manager.get_user_data(user_id)
-                if check_cooldown(user_data['time_recording']['start_exercise'][0],
-                                  user_data['time_recording']['start_exercise'][1])[0]:
-                    umo = event.unified_msg_origin
-                    message_chain = MessageChain().at(user_data["user_name"], user_id).message(
-                        f'💦 {name}的锻炼结束了\n')
-                    await self.context.send_message(umo, message_chain)
-
-            task = asyncio.create_task(after_exercise())
-            self.task[f"exercise_{group_id}_{user_id}"] = task
-        else:
-            text += f"❌ 你的{name}正在努力锻炼中，剩余时间：{remain_text}\n"
-            yield event.plain_result(text)
-
     def is_exercise(self, user_id):
-        user_data = self.data_manager.get_user_data(user_id)
-        return not check_cooldown(user_data['time_recording']['start_exercise'][0], user_data['time_recording']['start_exercise'][1])[0]
+        return activity_left(self.data_manager.get_user_data(user_id), "exercise", time.time()) > 0
 
     def is_work(self, user_id):
-        user_data = self.data_manager.get_user_data(user_id)
-        return not check_cooldown(user_data['time_recording']['start_work'][0], user_data['time_recording']['start_work'][1])[0]
+        return activity_left(self.data_manager.get_user_data(user_id), "work", time.time()) > 0
 
-    @filter.command("打工", alias={'牛牛打工', '猫猫打工', '工作'})
+    def _activity(self, event, kind, hours=None):
+        group = event.get_group_id()
+        if not self.check_group_enable(group):
+            return "❌ 牛牛插件未启用"
+        uid = event.get_sender_id()
+        now = time.time()
+        user = self.data_manager.get_user_data(uid, now=now)
+        if not user:
+            return "❌ 请先输入 /创建牛牛"
+        name = ACTIVITIES[kind]
+        if hours is None:
+            if not activity_left(user, kind, now):
+                return f"当前没有进行中的{name}"
+            timer = user.get("timers", {}).get(kind)
+            if not timer:
+                return f"旧版{name}已预付奖励，请等待本次结束"
+            amount = settle(user, kind, now)
+            self.data_manager.save_user_data(uid, user)
+            self.timers.cancel(uid, kind)
+            return f"已停止{name}，{LABELS[timer['field']]} +{amount}"
+
+        limit = self.config[f"max_{kind}_hours"] // HOUR
+        if limit < 1:
+            return f"{name}时长上限不足1小时，请检查配置（单位：秒）"
+        if not 1 <= hours <= limit:
+            return f"❌ {name}时长范围需要在1~{limit}小时"
+        for other, label in ACTIVITIES.items():
+            if activity_left(user, other, now):
+                _, left = check_cooldown(*user["time_recording"]["start_" + other][:2], now=now)
+                return f"正在{label}，剩余时间：{left}"
+        timer = begin_activity(user, kind, hours, self.config, now, event.unified_msg_origin, group)
+        self.data_manager.save_user_data(uid, user)
+        self.timers.schedule(uid, user, kind)
+        return f"开始{name}{hours}小时，到期预计{LABELS[timer['field']]} +{timer['amount']}。可用 /停止{name} 提前结算"
+
+    @filter.command("锻炼", alias={"牛牛锻炼", "猫猫锻炼"})
+    @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
+    async def do_exercise(self, event: AstrMessageEvent, hours: int = 1):
+        """按小时锻炼"""
+        yield event.plain_result(self._activity(event, "exercise", hours))
+
+    @filter.command("打工", alias={"牛牛打工", "猫猫打工", "工作"})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
     async def do_work(self, event: AstrMessageEvent, hours: int = 1):
-        """让牛牛/猫猫打工赚钱"""
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
-            yield event.plain_result("❌ 牛牛插件未启用")
-            return
-        user_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
-            return
-        if hours * 3600 > self.config['max_work_hours'] or hours < 1:
-            yield event.plain_result(f'❌ 打工时长范围需要在1~{int(self.config["max_work_hours"]/3600)}小时')
-            return
+        """按小时打工"""
+        yield event.plain_result(self._activity(event, "work", hours))
 
-        user_data = self.data_manager.get_user_data(user_id)
-        name = "猫猫" if user_data['items']['transfer'] else "牛牛"
-        text = ''
-        can_work, remain_text = check_cooldown(user_data['time_recording']['start_work'][0],
-                                               user_data['time_recording']['start_work'][1])
-        if can_work:
-            user_data['time_recording']['start_work'][0] = time.time()
-            user_data['time_recording']['start_work'][1] = hours * 3600
-            if user_data['items']['transfer']:
-                reward = self.config['coins_per_hour'] * 2 * hours
-                user_data['coins'] += reward
-                text += f"💰️ 猫猫需要陪客人{hours}小时，结算工资：{reward}金币\n"
-            else:
-                reward = self.config['coins_per_hour'] * hours
-                user_data['coins'] += reward
-                text += f"💰️ 牛牛需要陪客人{hours}小时，结算工资：{reward}金币\n"
-            self.data_manager.save_user_data(user_id, user_data)
-            yield event.plain_result(text)
+    @filter.command("停止打工")
+    @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
+    async def stop_work(self, event: AstrMessageEvent):
+        """提前结算打工"""
+        yield event.plain_result(self._activity(event, "work"))
 
-            async def after_work():
-                user_data = self.data_manager.get_user_data(user_id)
-                sleep_time = user_data['time_recording']['start_work'][1] + 5
-                await asyncio.sleep(sleep_time)
-
-                user_data = self.data_manager.get_user_data(user_id)
-                if check_cooldown(user_data['time_recording']['start_work'][0],
-                                  user_data['time_recording']['start_work'][1])[0]:
-                    umo = event.unified_msg_origin
-                    message_chain = MessageChain().at(user_data["user_name"], user_id).message(
-                        f'💰️ {name}的打工结束了\n')
-                    await self.context.send_message(umo, message_chain)
-
-            task = asyncio.create_task(after_work())
-            self.task[f"work_{group_id}_{user_id}"] = task
-        else:
-            text += f"❌ 你的{name}正在卖力打工中，剩余时间：{remain_text}\n"
-            yield event.plain_result(text)
+    @filter.command("停止锻炼")
+    @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
+    async def stop_exercise(self, event: AstrMessageEvent):
+        """提前结算锻炼"""
+        yield event.plain_result(self._activity(event, "exercise"))
 
     @filter.command("转账", alias={'转钱'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -773,7 +713,7 @@ class DouNiuniuPlugin(Star):
             return
         user1_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         user1_data = self.data_manager.get_user_data(user1_id)
         have_money = user1_data['coins']
@@ -782,10 +722,10 @@ class DouNiuniuPlugin(Star):
             return
         else:
             for comp in event.message_obj.message:
-                if isinstance(comp, At):
+                if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                     user2_id = str(comp.qq)
                     if not self.data_manager.get_user_data(user2_id):
-                        yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                        yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                         return
                     self.data_manager.del_coins(user1_id, money)
                     self.data_manager.add_coins(user2_id, money)
@@ -797,7 +737,6 @@ class DouNiuniuPlugin(Star):
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
     def use_item(self):
         """使用道具命令组"""
-        pass
 
     @use_item.command("牛牛寄生虫", alias={'寄生虫', '15'})
     async def use_drone(self, event: AstrMessageEvent, num: int = 1):
@@ -806,18 +745,21 @@ class DouNiuniuPlugin(Star):
             yield event.plain_result("❌ 牛牛插件未启用")
             return
         user1_id = event.get_sender_id()
+        if not self.data_manager.get_user_data(user1_id):
+            yield event.plain_result("❌ 请先输入 /创建牛牛")
+            return
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 user2_id = str(comp.qq)
                 if not self.data_manager.get_user_data(user2_id):
-                    yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                     return
                 if user2_id not in self.data_manager.get_group_rank_all(group_id):
-                    yield event.plain_result(f'❌ 他的牛牛未加入本群，无法寄生')
+                    yield event.plain_result('❌ 他的牛牛未加入本群，无法寄生')
                     return
                 yield event.plain_result(self.shop.use_drone(user1_id, user2_id, num))
                 return
-        yield event.plain_result(f'❌ 使用牛牛寄生虫需要@想要寄生的人')
+        yield event.plain_result('❌ 使用牛牛寄生虫需要@想要寄生的人')
 
     @use_item.command("六味地黄丸", alias={'必胜药', '7'})
     async def use_pill(self, event: AstrMessageEvent):
@@ -827,7 +769,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_sure_win(user_id))
 
@@ -839,7 +781,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_sandbag(user_id))
 
@@ -851,7 +793,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_jumping_egg(user_id))
 
@@ -863,7 +805,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_big_d(group_id, user_id, 0.3))
 
@@ -875,7 +817,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_big_d(group_id, user_id, 0.5))
 
@@ -887,7 +829,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_big_d(group_id, user_id, 0.7))
 
@@ -899,7 +841,7 @@ class DouNiuniuPlugin(Star):
             return
         user1_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_insecticide(user1_id, num))
 
@@ -911,7 +853,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_cassette(user_id))
 
@@ -923,7 +865,7 @@ class DouNiuniuPlugin(Star):
             return
         user_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_viagra(user_id, num))
 
@@ -935,21 +877,21 @@ class DouNiuniuPlugin(Star):
             return
         user1_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 user2_id = str(comp.qq)
                 user2_data = self.data_manager.get_user_data(user2_id)
                 if not user2_data:
-                    yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                     return
                 if user2_id not in self.data_manager.get_group_rank_all(group_id):
-                    yield event.plain_result(f'❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
+                    yield event.plain_result('❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
                     return
                 yield event.plain_result(self.shop.use_exchange_mao(user1_id, user2_id))
                 return
-        yield event.plain_result(f'❌ 使用猫猫转换器需要@想要转换的人')
+        yield event.plain_result('❌ 使用猫猫转换器需要@想要转换的人')
 
     @use_item.command("牛牛转换器", alias={'牛牛转换', '11'})
     async def use_exchange_niu(self, event: AstrMessageEvent):
@@ -959,21 +901,21 @@ class DouNiuniuPlugin(Star):
             return
         user1_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         for comp in event.message_obj.message:
-            if isinstance(comp, At):
+            if isinstance(comp, At) and str(comp.qq) != event.get_self_id():
                 user2_id = str(comp.qq)
                 user2_data = self.data_manager.get_user_data(user2_id)
                 if not user2_data:
-                    yield event.plain_result(f'❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
+                    yield event.plain_result('❌ 他的牛牛还没出生，需要对方输入“/创建牛牛”创建牛牛')
                     return
                 if user2_id not in self.data_manager.get_group_rank_all(group_id):
-                    yield event.plain_result(f'❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
+                    yield event.plain_result('❌ 他的牛牛还没加入本群，需要对方输入“/牛牛进群”将牛牛加入本群')
                     return
                 yield event.plain_result(self.shop.use_exchange_niu(user1_id, user2_id))
                 return
-        yield event.plain_result(f'❌ 使用牛牛转换器需要@想要转换的人')
+        yield event.plain_result('❌ 使用牛牛转换器需要@想要转换的人')
 
     @use_item.command("迷幻菌子", alias={'菌子', '2'})
     async def use_mushroom(self, event: AstrMessageEvent):
@@ -983,7 +925,7 @@ class DouNiuniuPlugin(Star):
             return
         user1_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_mushroom(group_id, user1_id, self.config['do_self_cooldown']))
 
@@ -995,121 +937,46 @@ class DouNiuniuPlugin(Star):
             return
         user1_id = event.get_sender_id()
         if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
+            yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
         yield event.plain_result(self.shop.use_aphrodisiac(group_id, user1_id, self.config['do_other_cooldown']))
 
-    @use_item.command("性转针筒", alias={'性转', '针筒', '10'})
+    def _use_effect(self, event, kind):
+        group = event.get_group_id()
+        if not self.check_group_enable(group):
+            return "❌ 牛牛插件未启用"
+        uid = event.get_sender_id()
+        user = self.data_manager.get_user_data(uid)
+        if not user:
+            return "❌ 请先输入 /创建牛牛"
+        ok, text = use_effect(user, kind, time.time(), event.unified_msg_origin,
+                              group, self.data_manager.trans_time)
+        if ok:
+            self.data_manager.save_user_data(uid, user)
+            self.timers.schedule(uid, user, kind)
+        return text
+
+    @use_item.command("性转针筒", alias={"性转", "针筒", "10"})
     async def use_trans(self, event: AstrMessageEvent):
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
-            yield event.plain_result("❌ 牛牛插件未启用")
-            return
-        user1_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
-            return
-        user_data = self.data_manager.get_user_data(user1_id)
-        name = "猫猫" if user_data['items']['transfer'] else "牛牛"
-        if self.is_work(user1_id):
-            yield event.plain_result(f'❌ 你的{name}还在卖力工作中')
-            return
-        if self.is_exercise(user1_id):
-            yield event.plain_result(f'❌ 你的{name}还在努力锻炼中')
-            return
-        yield event.plain_result(self.shop.use_trans(user1_id))
+        yield event.plain_result(self._use_effect(event, "trans"))
 
-        async def restore_gender():
-            sleep_seconds = self.config['trans_time']
-            await asyncio.sleep(sleep_seconds)
-
-            user_data = self.data_manager.get_user_data(user1_id)
-            if user_data['items']['transfer']:
-                self.data_manager.set_value(user1_id, ['items', 'transfer'], False)
-                umo = event.unified_msg_origin
-                message_chain = MessageChain().at(user_data["user_name"], user1_id).message(
-                    '🔄 你的性转时间结束了，猫猫离去，牛牛回归\n')
-                await self.context.send_message(umo, message_chain)
-
-        task = asyncio.create_task(restore_gender())
-        self.task[f"trans_{group_id}_{user1_id}"] = task
-
-    @use_item.command("八折优惠券", alias={'八折', '优惠券', '17'})
+    @use_item.command("八折优惠券", alias={"八折", "优惠券", "17"})
     async def use_20off(self, event: AstrMessageEvent):
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
-            yield event.plain_result("❌ 牛牛插件未启用")
-            return
-        user1_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
-            return
-        yield event.plain_result(self.shop.use_20off(user1_id))
+        yield event.plain_result(self._use_effect(event, "20off"))
 
-        async def restore_price():
-            sleep_seconds = 5 * 60
-            await asyncio.sleep(sleep_seconds)
-
-            user_data = self.data_manager.get_user_data(user1_id)
-            if user_data['items']['20off']:
-                self.data_manager.set_value(user1_id, ['items', '20off'], False)
-                umo = event.unified_msg_origin
-                message_chain = MessageChain().at(user_data["user_name"], user1_id).message(
-                    '🎫 8折优惠券效果结束，商店价格恢复\n')
-                await self.context.send_message(umo, message_chain)
-
-        task = asyncio.create_task(restore_price())
-        self.task[f"20off_{group_id}_{user1_id}"] = task
-
-    @use_item.command("春风精灵", alias={'精灵', '13'})
+    @use_item.command("春风精灵", alias={"精灵", "13"})
     async def use_elf(self, event: AstrMessageEvent):
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
-            yield event.plain_result("❌ 牛牛插件未启用")
-            return
-        user1_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user1_id):
-            yield event.plain_result(f'❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
-            return
-        yield event.plain_result(self.shop.use_fling(user1_id))
-
-        async def start_do_self():
-            user_data = self.data_manager.get_user_data(user1_id)
-            end_time = user_data['time_recording']['start_elf'] + 3600
-            while time.time() < end_time:
-                user_data = self.data_manager.get_user_data(user1_id)
-                last_do_self = user_data['time_recording']['do_self']
-                can_do, _ = check_cooldown(last_do_self, self.config['do_self_cooldown'])
-                if can_do:
-                    if user_data['items']['elf_reminder']:
-                        is_trans = user_data['items']['transfer']
-                        text = self.do_self.do_self_mao(group_id, user1_id) if is_trans else self.do_self.do_self_niu(
-                            group_id, user1_id)
-                        message_chain = MessageChain().at(user_data["user_name"], user1_id).message(
-                            '🧚 春风精灵提醒\n' + text)
-                        await self.context.send_message(event.unified_msg_origin, message_chain)
-                else:
-                    sleep_seconds = max(1, last_do_self + self.config['do_self_cooldown'] - time.time())
-                    await asyncio.sleep(sleep_seconds)
-            if user_data['items']['elf_reminder']:
-                message_chain = MessageChain().at(user_data["user_name"], user1_id).message(
-                    '🧚 春风精灵效果结束\n')
-                await self.context.send_message(event.unified_msg_origin, message_chain)
-
-        task = asyncio.create_task(start_do_self())
-        self.task[f"elf_{group_id}_{user1_id}"] = task
+        yield event.plain_result(self._use_effect(event, "elf"))
 
     @filter.command_group("配置")
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    def config(self):
+    def config_group(self):
         """全局配置命令组"""
-        pass
 
-    @config.command("添加名字非法词", alias={'添加非法词', '禁用词'})
+    @config_group.command("添加名字非法词", alias={'添加非法词', '禁用词'})
     async def add_illegal(self, event: AstrMessageEvent, illegal: str):
         """为取名功能添加禁用词"""
-        user_id = event.get_sender_id()
-        if not self.is_superuser(user_id):
+        if not self.is_superuser(event):
             yield event.plain_result("❌ 权限不足，此配置仅限Bot超级用户修改")
             return
             
@@ -1127,11 +994,10 @@ class DouNiuniuPlugin(Star):
             self.config.save_config()
             yield event.plain_result('✅ 添加成功该词为非法词')
 
-    @config.command("删除名字非法词", alias={'删除非法词'})
+    @config_group.command("删除名字非法词", alias={'删除非法词'})
     async def del_illegal(self, event: AstrMessageEvent, illegal: str):
         """删除已添加的禁用词"""
-        user_id = event.get_sender_id()
-        if not self.is_superuser(user_id):
+        if not self.is_superuser(event):
             yield event.plain_result("❌ 权限不足，此配置仅限Bot超级用户修改")
             return
             
@@ -1149,11 +1015,10 @@ class DouNiuniuPlugin(Star):
         else:
             yield event.plain_result('❌ 该词不在禁用列表')
 
-    @config.command("打胶cd", alias={'导管cd'})
+    @config_group.command("打胶cd", alias={'导管cd'})
     async def set_do_self_cd(self, event: AstrMessageEvent, cd: int):
         """设置打胶/自摸cd"""
-        user_id = event.get_sender_id()
-        if not self.is_superuser(user_id):
+        if not self.is_superuser(event):
             yield event.plain_result("❌ 权限不足，此配置仅限Bot超级用户修改")
             return
             
@@ -1174,5 +1039,4 @@ class DouNiuniuPlugin(Star):
         yield event.plain_result(f'✅ 打胶cd设置成功：{cd}秒')
 
     async def terminate(self):
-        """可选择实现 terminate 函数，当插件被卸载/停用时会调用。"""
-        pass
+        await self.timers.close()
