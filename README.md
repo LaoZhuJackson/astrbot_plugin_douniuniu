@@ -18,9 +18,10 @@
 
 以 AstrBot v4.30.5 为验证基准。由 AstrBot 管理员或插件配置中的超级用户发送
 `/开启牛牛`，群成员发送 `/创建牛牛`，已有角色在新群发送 `/牛牛进群`。
-`/牛牛帮助`、`/菜单` 等帮助指令只发送一张[完整菜单图](asset/menu.png)，不另发文字。
-需要复制命令时可查看[文字速查表](help.md)。
-折扣期间商城按实际价格输出文字。
+
+- `/牛牛帮助`、`/菜单` 只发送一张[指令图](asset/menu.png)，也可查看[文字速查表](help.md)。
+- `/牛牛商城` 只发送一张[原价表](asset/store.png)。使用八折券后，5 分钟内自动切换到[八折价目表](asset/store_sale.png)，并列显示原价和折后价。优惠只对本人有效，按购买时的状态结算。
+- `/购买 编号 [数量]` 默认购买 1 件，发送 `/我的信息` 查看金币余额。
 
 ## 计时与奖励
 
@@ -39,6 +40,13 @@
 
 在 Python 3.12 环境安装 AstrBot 4.30.5、pytest 和 requirements.txt 后，运行
 `python -m pytest -q` 和 `python tests/smoke_astrbot.py`。后者使用临时目录、真实插件管理器和模拟消息平台。
+
+### 更新菜单图片（仅开发时需要）
+
+机器人直接发送随插件分发的 PNG，无需浏览器或额外字体。修改 `asset/menu.html` 或
+`core/catalog.py` 后，在装有 Node.js、Playwright、Chromium 和中文字体的开发环境中运行
+`node tools/render-menus.cjs`，同时更新三张图片与[商品表](store_items.md)。
+可用环境变量 `BROWSER_CHANNEL=msedge` 选择 Edge，`PYTHON` 指定 Python 解释器。
 
 ## 感谢插件
 

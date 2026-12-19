@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 
 async def smoke(root):
@@ -21,13 +21,12 @@ async def smoke(root):
         "main.py",
         "metadata.yaml",
         "_conf_schema.json",
-        "store_items.jpg",
         "requirements.txt",
     ):
         shutil.copy(source / filename, plugin_path)
     (plugin_path / "asset").mkdir()
-    menu = plugin_path / "asset" / "menu.png"
-    shutil.copy(source / "asset" / "menu.png", menu)
+    for filename in ("menu.png", "store.png", "store_sale.png"):
+        shutil.copy(source / "asset" / filename, plugin_path / "asset" / filename)
     shutil.copytree(
         source / "core",
         plugin_path / "core",
@@ -79,8 +78,19 @@ async def smoke(root):
         results = [result async for result in method(event, *args)]
         return results[0].get_plain_text()
 
-    # 未开群、未注册时也能查菜单。遍历所有结果，防止图片后又追加文字。
+    async def assert_single_image(handler, command, filename):
+        event.message_str = command
+        assert all(f.filter(event, astrbot_config) for f in handler.event_filters)
+        args = event.get_extra("parsed_params")
+        results = [result async for result in handler.handler(event, **args)]
+        assert len(results) == 1 and len(results[0].chain) == 1, command
+        image = results[0].chain[0]
+        assert isinstance(image, Image)
+        assert image.file == (plugin_path / "asset" / filename).as_uri(), command
+
+    # 未开群、未注册时也能查菜单，但商城仍需开启并注册。
     help_handler = next(h for h in handlers if h.handler_name == "show_help")
+    store_handler = next(h for h in handlers if h.handler_name == "show_store")
     event.is_at_or_wake_command = True
     for command in (
         "牛牛帮助",
@@ -91,19 +101,34 @@ async def smoke(root):
         "牛牛菜单",
         "牛牛帮助 图片",
     ):
-        event.message_str = command
-        assert all(f.filter(event, astrbot_config) for f in help_handler.event_filters)
-        args = event.get_extra("parsed_params")
-        results = [result async for result in help_handler.handler(event, **args)]
-        assert len(results) == 1 and len(results[0].chain) == 1, command
-        image = results[0].chain[0]
-        assert isinstance(image, Image) and image.file == menu.as_uri(), command
+        await assert_single_image(help_handler, command, "menu.png")
 
+    assert "未启用" in await reply(plugin.show_store)
     event.message_str = "开启牛牛"
     assert "不是" in await reply(plugin.enable_niuniu)
     event.role = "admin"
     assert "已开启" in await reply(plugin.enable_niuniu)
+    assert "创建牛牛" in await reply(plugin.show_store)
     assert "初始长度" in await reply(plugin.register_bull)
+
+    stores = ("牛牛商城", "商城", "商店", "牛牛商店", "牛牛商城 文字", "牛牛商城 图片")
+    for command in stores:
+        await assert_single_image(store_handler, command, "store.png")
+    db = plugin.data_manager
+    db.set_value("123", ["items_num", "商店8折优惠券"], 1)
+    assert "八折" in await reply(plugin.use_20off)
+    for command in stores:
+        await assert_single_image(store_handler, command, "store_sale.png")
+    event.message_obj.sender = MessageMember("321", "Bob")
+    assert "初始长度" in await reply(plugin.register_bull)
+    await assert_single_image(store_handler, "商城", "store.png")
+    event.message_obj.sender = MessageMember("123", "Alice")
+    start = db.get_user_data("123")["time_recording"]["start_20off"]
+    with patch("time.time", return_value=start + 299.99):
+        await assert_single_image(store_handler, "商城", "store_sale.png")
+    with patch("time.time", return_value=start + 300):
+        await assert_single_image(store_handler, "商城", "store.png")
+
     assert "已被设为456" in await reply(plugin.add_manager, "456", "234")
     event.message_str = "打工 2"
     handler = next(h for h in handlers if h.handler_name == "do_work")

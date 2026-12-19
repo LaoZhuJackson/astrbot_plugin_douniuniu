@@ -207,3 +207,44 @@ def test_boost_no_double_cost(db):
     shop.use_sandbag("u")
     assert db.get_user_data("u")["items_num"]["负重沙袋"] == 1
     assert start(db, "exercise")["timers"]["exercise"]["amount"] == 12
+
+
+@pytest.mark.parametrize("discounted", [False, True])
+def test_catalog_prices_match_purchase(db, discounted):
+    shop = Shop(db)
+    prices = [
+        80,
+        150,
+        150,
+        100,
+        200,
+        400,
+        100,
+        100,
+        100,
+        100,
+        500,
+        500,
+        50,
+        150,
+        200,
+        50,
+        100,
+        40,
+    ]
+    assert len(shop.items) == len(prices)
+    user = db.get_user_data("u")
+    user["coins"] = 30000
+    if discounted:
+        user["items_num"]["商店8折优惠券"] = 1
+        assert use_effect(user, "20off", time.time(), "origin", "g", 30)[0]
+    db.save_user_data("u", user)
+    for item_id, original in enumerate(prices, 1):
+        name = shop.items[item_id]["name"]
+        price = original * 4 // 5 if discounted else original
+        for count in (1, 3):
+            before = db.get_user_data("u")
+            shop.purchase("u", item_id, count)
+            after = db.get_user_data("u")
+            assert before["coins"] - after["coins"] == price * count
+            assert after["items_num"][name] - before["items_num"][name] == count

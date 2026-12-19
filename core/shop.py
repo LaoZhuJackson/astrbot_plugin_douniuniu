@@ -1,5 +1,6 @@
 import random
 
+from .catalog import ITEMS, VIAGRA_TIMES, unit_price
 from .data_manager import DataManager
 from .do_other import DoOther
 from .do_self import DoSelf
@@ -12,51 +13,10 @@ class Shop:
 
         self.max_len = 5
         self.exchange_realm = 0.2
-        self.viagra_times = 3
-        self.items = {
-            1: {"name": "伟哥", "price": 80, "description": f"无视冷却连续打胶/自摸{self.viagra_times}次"},
-            2: {"name": "迷幻菌子", "price": 150, "description": "使用后全群陷入迷幻，立即消耗本群5个人的打胶/自摸机会为自己打胶/自摸"},
-            3: {"name": "春天的药", "price": 150, "description": "使用后变得欲求不满，随机挑选5人为自己锁牛牛/吸猫猫"},
-            4: {"name": "黑店壮丁手术体验卡", "price": 100, "description": "获得一次乡下黑店的牛牛手术机会，30%概率长度翻倍，70%概率长度减半"},
-            5: {"name": "诊所壮丁手术体验卡", "price": 200, "description": "获得一次小镇诊所的牛牛手术机会，50%概率长度翻倍，50%概率长度减半"},
-            6: {"name": "医院壮丁手术体验卡", "price": 400, "description": "获得一次正规医院的牛牛手术机会，70%概率长度翻倍，30%概率长度减半"},
-            7: {"name": "六味地黄丸", "price": 100, "description": "下次由你主动发起的比划必胜"},
-            8: {"name": "负重沙袋", "price": 100, "description": "一个可以使牛牛下次锻炼效率翻倍的道具"},
-            9: {"name": "会跳的蛋", "price": 100, "description": "一个可以使猫猫下次锻炼效率翻倍的道具"},
-            10: {"name": "性转针筒", "price": 100, "description": "持续时间以配置为准，牛牛将暂时缩腹为猫，期间打工金币翻倍，再次使用将变回牛牛"},
-            11: {"name": "牛牛转换器", "price": 500, "description": "可以交换评分和自己相差不超过20%的目标用户的牛牛属性"},
-            12: {"name": "猫猫转换器", "price": 500, "description": "可以交换评分和自己相差不超过20%的目标用户的猫猫属性"},
-            13: {"name": "春风精灵", "price": 50, "description": "1小时内每次冷却完毕自动打胶/自摸，自动操作间隔至少60秒"},
-            14: {"name": "牛牛盲盒", "price": 150, "description": "随机获得一件商品或金币奖励"},
-            15: {"name": "牛牛寄生虫", "price": 200, "description": "24小时内目标用户牛牛增长的长度会被你窃取，对方寄生虫越多窃取越少"},
-            16: {"name": "改名卡", "price": 50, "description": "修改牛牛的名字，名字需要在5个字以内"},
-            17: {"name": "商店8折优惠券", "price": 100, "description": "使用后接下来5分钟商店所有商品将对你打8折"},
-            18: {"name": "杀虫剂", "price": 40, "description": "使用后去掉一只牛牛寄生虫"},
-        }
+        self.viagra_times = VIAGRA_TIMES
+        self.items = ITEMS
         self.do_self = DoSelf(data_manager)
         self.do_other = DoOther(data_manager)
-
-    def get_items(self, user_id) -> str:
-        """获取所有商品的打印信息"""
-        user_data = self.data_manager.get_user_data(user_id)
-        is_discount = user_data['items'].get('20off', False)
-
-        text = "🏬 牛牛商城 🏪\n"
-        if is_discount:
-            text += "🎉 8折优惠生效中！\n"
-
-        for key, value in self.items.items():
-            if is_discount:
-                discount_price = int(value['price'] * 0.8)
-                text += f"🛒 {key}. {value['name']} 💰️ ~{value['price']}~ -> {discount_price}\n"
-            else:
-                text += f"🛒 {key}. {value['name']} 💰️ {value['price']}\n"
-            text += f"      {value['description']}\n"
-            
-        money = user_data['coins']
-        text += f'👛 持有金币：{money}\n'
-        text += '发送“/购买 编号 数量”购买对应道具，不填数量将默认买1个'
-        return text
 
     def purchase(self, user_id, item_id, num) -> str:
         """购买道具"""
@@ -68,11 +28,8 @@ class Shop:
         user_data = self.data_manager.get_user_data(user_id)
         user_money = user_data['coins']
         
-        if user_data['items']['20off']:
-            need_money = int(self.items[item_id]['price'] * num * 0.8)
-        else:
-            need_money = self.items[item_id]['price'] * num
-            
+        need_money = unit_price(item_id, user_data["items"]["20off"]) * num
+
         if user_money < need_money:
             return f'❌ 当前持有金币：{user_money}，需要{need_money}金币才能购买{num}个{self.items[item_id]["name"]}'
 

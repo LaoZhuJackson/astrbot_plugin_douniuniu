@@ -27,6 +27,8 @@ from .core.utils import (
     random_normal_distribution_int,
 )
 
+ASSET_DIR = Path(__file__).resolve().parent / "asset"
+
 
 class DouNiuniuPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
@@ -229,8 +231,7 @@ class DouNiuniuPlugin(Star):
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
     async def show_help(self, event: AstrMessageEvent):
         """发送一张独立的斗牛牛指令菜单。"""
-        menu = Path(__file__).resolve().parent / "asset" / "menu.png"
-        yield event.image_result(str(menu))
+        yield event.image_result(str(ASSET_DIR / "menu.png"))
 
     @filter.command("开启牛牛", alias={'开启', '启用', '牛牛开启', '启用牛牛', '牛牛启用', '启动'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
@@ -478,24 +479,18 @@ class DouNiuniuPlugin(Star):
 
     @filter.command("牛牛商城", alias={'商城', '商店', '牛牛商店'})
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
-    async def show_store(self, event: AstrMessageEvent, output_type: str = 'image'):
-        """展示商城的所有商品"""
-        group_id = event.get_group_id()
-        if not self.check_group_enable(group_id):
+    async def show_store(self, event: AstrMessageEvent):
+        """按照当前用户的优惠状态发送一张商城价目表。"""
+        if not self.check_group_enable(event.get_group_id()):
             yield event.plain_result("❌ 牛牛插件未启用")
             return
-        user_id = event.get_sender_id()
-        if not self.data_manager.get_user_data(user_id):
+        user = self.data_manager.get_user_data(event.get_sender_id())
+        if not user:
             yield event.plain_result('❌ 你的牛牛还没出生，输入“/创建牛牛”创建牛牛')
             return
 
-        user_data = self.data_manager.get_user_data(user_id)
-        image = Path(__file__).with_name("store_items.jpg")
-        if output_type in ("image", "图片") and image.is_file() and not user_data["items"]["20off"]:
-            yield event.image_result(str(image))
-            yield event.plain_result(f"👛 当前持有金币：{user_data['coins']}")
-        else:
-            yield event.plain_result(self.shop.get_items(user_id))
+        filename = "store_sale.png" if user["items"]["20off"] else "store.png"
+        yield event.image_result(str(ASSET_DIR / filename))
 
     @filter.command("购买")
     @filter.event_message_type(EventMessageType.GROUP_MESSAGE)
